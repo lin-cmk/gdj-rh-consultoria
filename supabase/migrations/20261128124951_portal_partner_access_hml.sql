@@ -266,6 +266,20 @@ begin
 end;
 $$;
 
+-- PostgREST-facing approval entry point for Gisele's signed-in session.
+create function public.gdj_portal_aprovar_inscricao(
+  p_submission_id uuid,
+  p_decision text,
+  p_note text default null
+)
+returns uuid
+language sql
+security invoker
+set search_path = ''
+as $$
+  select gdj_portal.approve_application(p_submission_id, p_decision, p_note);
+$$;
+
 -- Logical invite creation is idempotent. Delivery timeouts become 'incerto' and
 -- require reconciliation before another provider call.
 create function gdj_portal.create_invitation(p_submission_id uuid, p_generation integer default 1)
@@ -475,10 +489,97 @@ as $$
   from gdj_portal.private_authorized_vacancies() q;
 $$;
 
+-- Explicit staff pathway: separate from partner RPC; only aggregate-safe rows.
+-- Authorization comes from the server-side approver registry and auth.uid().
+create function gdj_portal.private_team_authorized_vacancies()
+returns table (partner_id uuid, vacancy_id uuid, title text, state text, confirmed_total bigint)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if not exists (
+    select 1 from gdj_portal.approvers a
+    where a.user_id = (select auth.uid()) and a.enabled and a.role = 'gisele_approver'
+  ) then
+    raise exception 'staff portal access not authorized' using errcode = '42501';
+  end if;
+  return query
+  select pv.partner_id, pv.vacancy_id, pv.title, pv.state,
+         count(rc.confirmation_id)::bigint
+  from gdj_portal.partner_vacancies pv
+  join gdj_portal.partners p on p.partner_id = pv.partner_id and p.state = 'ativo'
+  left join gdj_portal.referral_confirmations rc
+    on rc.partner_id = pv.partner_id and rc.vacancy_id = pv.vacancy_id
+  group by pv.partner_id, pv.vacancy_id, pv.title, pv.state
+  order by pv.title, pv.vacancy_id;
+end;
+$$;
+
+create function public.gdj_portal_vagas_equipe_autorizadas()
+returns table (partner_id uuid, vacancy_id uuid, title text, state text, confirmed_total bigint)
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select q.partner_id, q.vacancy_id, q.title, q.state, q.confirmed_total
+  from gdj_portal.private_team_authorized_vacancies() q;
+$$;
+
+-- Gisele's queue exposes only the immutable submission ID needed to approve.
+create function gdj_portal.private_pending_approvals()
+returns table (submission_id uuid, contract_id uuid, signed_at timestamptz)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if not exists (
+    select 1 from gdj_portal.approvers a
+    where a.user_id = (select auth.uid()) and a.enabled and a.role = 'gisele_approver'
+  ) then
+    raise exception 'staff portal access not authorized' using errcode = '42501';
+  end if;
+  return query
+  select c.submission_id, c.contract_id, c.signed_at
+  from gdj_portal.contracts c
+  join gdj_portal.applications a using (submission_id)
+  where c.state = 'assinado' and a.state = 'contrato_assinado'
+    and not exists (
+      select 1 from gdj_portal.approval_events e where e.submission_id = c.submission_id
+    )
+  order by c.signed_at, c.submission_id;
+end;
+$$;
+
+create function public.gdj_portal_aprovacoes_pendentes()
+returns table (submission_id uuid, contract_id uuid, signed_at timestamptz)
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select q.submission_id, q.contract_id, q.signed_at
+  from gdj_portal.private_pending_approvals() q;
+$$;
+
 revoke all on function public.gdj_portal_vagas_autorizadas() from public, anon;
 grant execute on function public.gdj_portal_vagas_autorizadas() to authenticated;
+grant execute on function public.gdj_portal_vagas_equipe_autorizadas() to authenticated;
+grant execute on function public.gdj_portal_aprovacoes_pendentes() to authenticated;
+grant execute on function public.gdj_portal_aprovar_inscricao(uuid,text,text) to authenticated;
 grant execute on function gdj_portal.private_authorized_vacancies() to authenticated;
+grant execute on function gdj_portal.private_team_authorized_vacancies() to authenticated;
+grant execute on function gdj_portal.private_pending_approvals() to authenticated;
 revoke all on function gdj_portal.private_authorized_vacancies() from public, anon;
+revoke all on function gdj_portal.private_team_authorized_vacancies() from public, anon;
+revoke all on function gdj_portal.private_pending_approvals() from public, anon;
+revoke all on function public.gdj_portal_vagas_equipe_autorizadas() from public, anon;
+revoke all on function public.gdj_portal_aprovacoes_pendentes() from public, anon;
+revoke all on function public.gdj_portal_aprovar_inscricao(uuid,text,text) from public, anon;
 grant execute on function gdj_portal.record_verified_signature(uuid,text,text,text,text,text,timestamptz) to service_role;
 grant execute on function gdj_portal.approve_application(uuid,text,text) to authenticated;
 grant execute on function gdj_portal.create_invitation(uuid,integer) to service_role;

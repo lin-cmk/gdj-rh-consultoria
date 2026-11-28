@@ -9,6 +9,8 @@ const fixture = () => ({
   invitation: null,
   partnerId: '33333333-3333-4333-8333-333333333333',
   memberships: new Map(),
+  approvers: new Set(['gisele-fixture']),
+  pendingApprovals: ['11111111-1111-4111-8111-111111111111'],
   vacancies: [
     { partner: 'A', id: '22222222-2222-4222-8222-222222222222', title: 'Cargo HML A', state: 'aberta', confirmed: 2 },
     { partner: 'B', id: '44444444-4444-4444-8444-444444444444', title: 'Cargo HML B', state: 'aberta', confirmed: 1 },
@@ -27,9 +29,9 @@ function recordSignature(db, event) {
   return db.signature.contractId
 }
 
-function approve(db, actor, decision = 'aprovada') {
-  assert.equal(actor.role, 'gisele_approver', 'only approved Gisele fixture may decide')
-  const entry = { actor: actor.id, decision }
+function approve(db, session, decision = 'aprovada') {
+  assert.ok(db.approvers.has(session?.userId), 'approval role must come from the server-side approver registry')
+  const entry = { actor: session.userId, decision }
   if (db.approval) {
     assert.deepEqual(db.approval, entry)
     return 'approval-fixture-001'
@@ -98,6 +100,25 @@ function queryPortal(db, session, params = {}) {
     .map(({ id: vacancy_id, title, state, confirmed: confirmed_total }) => ({ vacancy_id, title, state, confirmed_total }))
 }
 
+function queryTeamVacancies(db, session, params = {}) {
+  assert.deepEqual(Object.keys(params), [], 'staff RPC accepts no client-selected identity or scope')
+  assert.ok(db.approvers.has(session?.userId), 'staff role must come from the server-side approver registry')
+  return db.vacancies.map(v => ({
+    partner_id: `partner-${v.partner}`,
+    vacancy_id: v.id,
+    title: v.title,
+    state: v.state,
+    confirmed_total: v.confirmed,
+  }))
+}
+
+function queryPendingApprovals(db, session) {
+  assert.ok(db.approvers.has(session?.userId), 'staff role must come from the server-side approver registry')
+  return db.application === 'contrato_assinado'
+    ? db.pendingApprovals.map(submission_id => ({ submission_id }))
+    : []
+}
+
 test('signature → audited Gisele approval → idempotent invite → identity-bound acceptance', () => {
   const db = fixture()
   const signature = {
@@ -109,7 +130,10 @@ test('signature → audited Gisele approval → idempotent invite → identity-b
   assert.equal(recordSignature(db, signature), recordSignature(db, signature))
   assert.equal(db.application, 'contrato_assinado')
 
-  const gisele = { id: 'gisele-fixture', role: 'gisele_approver' }
+  const gisele = { userId: 'gisele-fixture' }
+  assert.deepEqual(queryPendingApprovals(db, gisele), [
+    { submission_id: db.submissionId },
+  ])
   assert.equal(approve(db, gisele), approve(db, gisele))
   assert.deepEqual(db.approval, { actor: 'gisele-fixture', decision: 'aprovada' })
   assert.equal(db.application, 'aprovada')
@@ -133,7 +157,7 @@ test('unauthorized approval, unverified/mismatched invitation identity, and inva
   const db = fixture()
   const badSignature = { signatureValid: false }
   assert.throws(() => recordSignature(db, badSignature))
-  assert.throws(() => approve(db, { id: 'user-A', role: 'partner' }))
+  assert.throws(() => approve(db, { userId: 'user-A', userMetadata: { role: 'gisele_approver' } }))
   assert.throws(() => createInvitation(db, 'partner-a@example.test'))
   db.application = 'aprovada'
   createInvitation(db, 'partner-a@example.test')
@@ -157,6 +181,11 @@ test('partner query returns only own authorized vacancies and aggregate totals; 
   assert.equal(a[0].confirmed_total, 2)
   assert.deepEqual(b.map(row => row.title), ['Cargo HML B'])
   assert.deepEqual(queryPortal(db, gisele), [])
+  const teamVacancies = queryTeamVacancies(db, gisele)
+  assert.deepEqual(teamVacancies.map(row => row.title), ['Cargo HML A', 'Cargo HML B'])
+  assert.deepEqual(queryPendingApprovals(db, gisele), [])
+  assert.throws(() => queryTeamVacancies(db, sessionA))
+  assert.throws(() => queryTeamVacancies(db, sessionA, { role: 'gisele_approver', partner_id: 'partner-B' }))
   assert.deepEqual(queryPortal(db, { userId: 'unlinked' }), [])
   assert.throws(() => queryPortal(db, sessionA, { partner_id: 'partner-B' }))
   assert.equal(JSON.stringify(a).includes('candidate'), false)
@@ -171,6 +200,10 @@ test('migration defines RLS-gated parameterless query and does not accept client
   const sql = await readFile(new URL('../supabase/migrations/20261128124951_portal_partner_access_hml.sql', import.meta.url), 'utf8')
   assert.match(sql, /create policy memberships_read_self[\s\S]*auth_user_id = \(select auth\.uid\(\)\)[\s\S]*state = 'ativo'/i)
   assert.match(sql, /create function public\.gdj_portal_vagas_autorizadas\(\)[\s\S]*security invoker[\s\S]*private_authorized_vacancies/i)
+  assert.match(sql, /create function public\.gdj_portal_vagas_equipe_autorizadas\(\)[\s\S]*security invoker[\s\S]*private_team_authorized_vacancies/i)
+  assert.match(sql, /create function gdj_portal\.private_team_authorized_vacancies\(\)[\s\S]*security definer[\s\S]*auth\.uid\(\)[\s\S]*gisele_approver/i)
+  assert.match(sql, /create function public\.gdj_portal_aprovacoes_pendentes\(\)[\s\S]*private_pending_approvals/i)
+  assert.match(sql, /create function public\.gdj_portal_aprovar_inscricao\([\s\S]*security invoker[\s\S]*gdj_portal\.approve_application/i)
   assert.match(sql, /create function gdj_portal\.private_authorized_vacancies\(\)[\s\S]*security definer[\s\S]*auth\.uid\(\)[\s\S]*state = 'ativo'/i)
   assert.doesNotMatch(sql, /grant select on gdj_portal\.referral_confirmations to authenticated/i)
   assert.doesNotMatch(sql, /create function public\.gdj_portal_vagas_autorizadas\([^)]*partner_id/i)
