@@ -11,6 +11,8 @@ Data da inspeção: 28/11/2026. Somente leitura. Nenhuma chamada foi feita ao de
 
 O endpoint do HTML identifica um deployment, mas não revela a versão do projeto. Não foi possível comparar o deployment com uma versão de `Código.gs`: o conector atual não oferece Apps Script API/editor; busca Drive por MIME `application/vnd.google-apps.script`, `gdj_site Code.gs` e pelo deployment ID não encontrou projeto; não há `Code.gs`, `appsscript.json` ou `.clasp.json` no checkout/diretórios GDJ pesquisados. A conta Google conectada é `rlu.gerio@gmail.com` e lê a planilha, mas acesso de organização GDJ não expôs os arquivos do projeto Apps Script nesta sessão.
 
+Nova tentativa de abertura pelo caminho visual em 28/11: esta sessão não tem runtime de desktop/browser controlável habilitado e não há janela Chrome autenticada ativa. O binário Chrome local não fornece a sessão autenticada da planilha. Não abri o editor nem consultei `Gerenciar implantações`.
+
 **Permissão/caminho necessário para concluir:** disponibilizar o URL do editor do script vinculado (contendo o `scriptId`) à conta `rlu.gerio@gmail.com`, com leitura do conteúdo e da lista de deployments; ou habilitar nesta execução uma sessão/conector autenticado com as operações Apps Script `projects.getContent` e `projects.deployments.list`. A referência do deployment é conhecida, mas o `scriptId`, versão implantada e `Código.gs` efetivo permanecem não confirmados.
 
 ## `gdj_site`: abas e colunas lidas
