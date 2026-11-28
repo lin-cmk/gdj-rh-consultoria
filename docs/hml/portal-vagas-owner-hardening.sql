@@ -20,6 +20,18 @@ grant select on gdj_portal.organizations, gdj_portal.organization_memberships,
   gdj_portal.applications, gdj_portal.commercial_submission_approvers,
   gdj_portal.commercial_submission_events, gdj_portal.vacancy_create_requests
   to gdj_portal_executor;
+grant insert (
+  crm_vacancy_id, title, source_system,
+  closure_status_source, closure_status,
+  closing_deadline_source, closing_deadline,
+  replacement_warranty_months_source, replacement_warranty_months, updated_at
+) on gdj_portal.crm_vacancies to gdj_portal_executor;
+grant update (
+  title, source_system,
+  closure_status_source, closure_status,
+  closing_deadline_source, closing_deadline,
+  replacement_warranty_months_source, replacement_warranty_months, updated_at
+) on gdj_portal.crm_vacancies to gdj_portal_executor;
 grant insert on gdj_portal.commercial_submission_events,
   gdj_portal.vacancy_create_requests to gdj_portal_executor;
 
@@ -32,6 +44,12 @@ create policy gdj_executor_memberships_select on gdj_portal.organization_members
 drop policy if exists gdj_executor_vacancies_select on gdj_portal.crm_vacancies;
 create policy gdj_executor_vacancies_select on gdj_portal.crm_vacancies
   for select to gdj_portal_executor using (true);
+drop policy if exists gdj_executor_vacancies_insert on gdj_portal.crm_vacancies;
+create policy gdj_executor_vacancies_insert on gdj_portal.crm_vacancies
+  for insert to gdj_portal_executor with check (true);
+drop policy if exists gdj_executor_vacancies_update on gdj_portal.crm_vacancies;
+create policy gdj_executor_vacancies_update on gdj_portal.crm_vacancies
+  for update to gdj_portal_executor using (true) with check (true);
 drop policy if exists gdj_executor_scopes_select on gdj_portal.organization_vacancies;
 create policy gdj_executor_scopes_select on gdj_portal.organization_vacancies
   for select to gdj_portal_executor using (true);
@@ -62,6 +80,7 @@ alter function public.gdj_portal_listar_vagas(text) owner to gdj_portal_executor
 alter function public.gdj_portal_detalhar_vaga(text,text) owner to gdj_portal_executor;
 alter function public.gdj_portal_criar_solicitacao_vaga(text,uuid,text,text,text,integer,text,text) owner to gdj_portal_executor;
 alter function public.gdj_portal_registrar_aprovacao_comercial(uuid) owner to gdj_portal_executor;
+alter function gdj_portal.project_crm_vaga_after_write() owner to gdj_portal_executor;
 
 grant execute on function gdj_portal.private_current_organization(text),
   gdj_portal.private_create_vacancy_request(text,uuid,text,text,text,integer,text,text),

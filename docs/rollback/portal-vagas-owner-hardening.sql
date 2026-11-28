@@ -9,6 +9,8 @@ revoke usage on schema auth from gdj_portal_executor;
 drop policy if exists gdj_executor_organizations_select on gdj_portal.organizations;
 drop policy if exists gdj_executor_memberships_select on gdj_portal.organization_memberships;
 drop policy if exists gdj_executor_vacancies_select on gdj_portal.crm_vacancies;
+drop policy if exists gdj_executor_vacancies_insert on gdj_portal.crm_vacancies;
+drop policy if exists gdj_executor_vacancies_update on gdj_portal.crm_vacancies;
 drop policy if exists gdj_executor_scopes_select on gdj_portal.organization_vacancies;
 drop policy if exists gdj_executor_applications_select on gdj_portal.applications;
 drop policy if exists gdj_executor_commercial_approvers_select on gdj_portal.commercial_submission_approvers;
