@@ -15,7 +15,7 @@ O endpoint do HTML identifica um deployment, mas não revela a versão do projet
 
 ## `gdj_site`: abas e colunas lidas
 
-Planilha `gdj_site`, ID `1GR7LdMShLxWYdO2yaORQCDOzXis_kRC9-3NF1Bms4qk`. Foram consultados metadados e apenas os cabeçalhos; não se usaram linhas com dados de vagas/candidatos para o mapa.
+Planilha `gdj_site`, ID `1GR7LdMShLxWYdO2yaORQCDOzXis_kRC9-3NF1Bms4qk`. Foram consultados metadados e cabeçalhos. A primeira leitura de células solicitou `A1:Z2` e também retornou uma linha de `VAGAS`; seus valores não foram usados no mapa nem reproduzidos neste registro. As conclusões abaixo usam os cabeçalhos e a UI local, sem depender do conteúdo dessa linha.
 
 | Elemento | Evidência de cabeçalho/código | Conclusão segura |
 |---|---|---|
