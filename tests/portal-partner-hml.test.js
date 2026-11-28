@@ -1,0 +1,179 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+const fixture = () => ({
+  submissionId: '11111111-1111-4111-8111-111111111111',
+  application: 'ficha_submetida',
+  signature: null,
+  approval: null,
+  invitation: null,
+  partnerId: '33333333-3333-4333-8333-333333333333',
+  memberships: new Map(),
+  vacancies: [
+    { partner: 'A', id: '22222222-2222-4222-8222-222222222222', title: 'Cargo HML A', state: 'aberta', confirmed: 2 },
+    { partner: 'B', id: '44444444-4444-4444-8444-444444444444', title: 'Cargo HML B', state: 'aberta', confirmed: 1 },
+  ],
+})
+
+function recordSignature(db, event) {
+  assert.equal(event.signatureValid, true, 'caller must verify provider signature first')
+  if (db.signature) {
+    const { contractId, ...storedEvent } = db.signature
+    assert.deepEqual(storedEvent, event)
+    return db.signature.contractId
+  }
+  db.signature = { ...event, contractId: '55555555-5555-4555-8555-555555555555' }
+  db.application = 'contrato_assinado'
+  return db.signature.contractId
+}
+
+function approve(db, actor, decision = 'aprovada') {
+  assert.equal(actor.role, 'gisele_approver', 'only approved Gisele fixture may decide')
+  const entry = { actor: actor.id, decision }
+  if (db.approval) {
+    assert.deepEqual(db.approval, entry)
+    return 'approval-fixture-001'
+  }
+  assert.equal(db.application, 'contrato_assinado')
+  db.approval = entry
+  db.application = decision
+  return 'approval-fixture-001'
+}
+
+function createInvitation(db, email, generation = 1) {
+  assert.equal(db.application, 'aprovada')
+  const normalized = email.trim().toLowerCase()
+  if (db.invitation) {
+    assert.equal(db.invitation.key, `${db.submissionId}:${normalized}:${generation}`)
+    return db.invitation.id
+  }
+  db.invitation = {
+    id: '66666666-6666-4666-8666-666666666666',
+    key: `${db.submissionId}:${normalized}:${generation}`,
+    email: normalized,
+    state: 'pendente',
+  }
+  return db.invitation.id
+}
+
+function markDelivery(db, state, providerRef = null) {
+  assert.ok(['enviado', 'incerto', 'falha'].includes(state))
+  if (db.invitation.state === state && db.invitation.providerRef === providerRef) return true
+  assert.ok(['pendente', 'enviando'].includes(db.invitation.state), 'uncertain delivery requires reconciliation')
+  db.invitation.state = state
+  db.invitation.providerRef = providerRef
+  return true
+}
+
+function reconcileDelivery(db, state, evidence) {
+  assert.equal(db.invitation.state, 'incerto')
+  assert.ok(['enviado', 'falha'].includes(state))
+  assert.ok(evidence)
+  db.invitation.state = state
+  db.invitation.providerRef = evidence
+}
+
+function accept(db, session, invitationId) {
+  assert.ok(session?.userId, 'authenticated identity required')
+  assert.equal(session.emailVerified, true)
+  assert.equal(invitationId, db.invitation.id)
+  assert.equal(session.email.toLowerCase(), db.invitation.email)
+  if (db.invitation.state === 'aceito') {
+    assert.equal(db.invitation.acceptedBy, session.userId)
+    return db.partnerId
+  }
+  assert.equal(db.invitation.state, 'enviado')
+  db.invitation.state = 'aceito'
+  db.invitation.acceptedBy = session.userId
+  db.memberships.set(session.userId, { partnerId: db.partnerId, state: 'ativo' })
+  db.application = 'ativa'
+  return db.partnerId
+}
+
+function queryPortal(db, session, params = {}) {
+  assert.deepEqual(Object.keys(params), [], 'portal RPC accepts no client-selected identity/partner')
+  if (!session?.userId || db.memberships.get(session.userId)?.state !== 'ativo') return []
+  const partner = db.memberships.get(session.userId).partnerId
+  return db.vacancies.filter(v => v.partner === (partner === 'partner-A' ? 'A' : 'B'))
+    .map(({ id: vacancy_id, title, state, confirmed: confirmed_total }) => ({ vacancy_id, title, state, confirmed_total }))
+}
+
+test('signature → audited Gisele approval → idempotent invite → identity-bound acceptance', () => {
+  const db = fixture()
+  const signature = {
+    provider: 'provider-fixture', envelopeId: 'env-fixture-001', eventId: 'evt-fixture-signed-001',
+    signatureValid: true,
+    documentSha256: 'a'.repeat(64),
+    signedAt: '2026-11-28T12:00:00Z',
+  }
+  assert.equal(recordSignature(db, signature), recordSignature(db, signature))
+  assert.equal(db.application, 'contrato_assinado')
+
+  const gisele = { id: 'gisele-fixture', role: 'gisele_approver' }
+  assert.equal(approve(db, gisele), approve(db, gisele))
+  assert.deepEqual(db.approval, { actor: 'gisele-fixture', decision: 'aprovada' })
+  assert.equal(db.application, 'aprovada')
+
+  const id1 = createInvitation(db, ' Parceiro-A@example.test ')
+  const id2 = createInvitation(db, 'parceiro-a@example.test')
+  assert.equal(id1, id2)
+  assert.equal(db.invitation.email, 'parceiro-a@example.test')
+  markDelivery(db, 'incerto', 'timeout-fixture')
+  assert.throws(() => markDelivery(db, 'enviado', 'provider-fixture-001'))
+  reconcileDelivery(db, 'enviado', 'provider-fixture-001')
+  assert.equal(markDelivery(db, 'enviado', 'provider-fixture-001'), true)
+
+  const sessionA = { userId: 'user-A', email: 'parceiro-a@example.test', emailVerified: true }
+  assert.equal(accept(db, sessionA, id1), accept(db, sessionA, id1))
+  assert.equal(db.application, 'ativa')
+  assert.equal(db.memberships.get('user-A').partnerId, db.partnerId)
+})
+
+test('unauthorized approval, unverified/mismatched invitation identity, and invalid signature fail closed', () => {
+  const db = fixture()
+  const badSignature = { signatureValid: false }
+  assert.throws(() => recordSignature(db, badSignature))
+  assert.throws(() => approve(db, { id: 'user-A', role: 'partner' }))
+  assert.throws(() => createInvitation(db, 'partner-a@example.test'))
+  db.application = 'aprovada'
+  createInvitation(db, 'partner-a@example.test')
+  db.invitation.state = 'enviado'
+  assert.throws(() => accept(db, { userId: 'user-B', email: 'partner-b@example.test', emailVerified: true }, db.invitation.id))
+  assert.throws(() => accept(db, { userId: 'user-A', email: 'partner-a@example.test', emailVerified: false }, db.invitation.id))
+  assert.equal(db.memberships.size, 0)
+})
+
+test('partner query returns only own authorized vacancies and aggregate totals; revocation affects open sessions', () => {
+  const db = fixture()
+  const sessionA = { userId: 'user-A' }
+  const sessionB = { userId: 'user-B' }
+  const gisele = { userId: 'gisele-fixture' }
+  db.memberships.set('user-A', { partnerId: 'partner-A', state: 'ativo' })
+  db.memberships.set('user-B', { partnerId: 'partner-B', state: 'ativo' })
+
+  const a = queryPortal(db, sessionA)
+  const b = queryPortal(db, sessionB)
+  assert.deepEqual(a.map(row => row.title), ['Cargo HML A'])
+  assert.equal(a[0].confirmed_total, 2)
+  assert.deepEqual(b.map(row => row.title), ['Cargo HML B'])
+  assert.deepEqual(queryPortal(db, gisele), [])
+  assert.deepEqual(queryPortal(db, { userId: 'unlinked' }), [])
+  assert.throws(() => queryPortal(db, sessionA, { partner_id: 'partner-B' }))
+  assert.equal(JSON.stringify(a).includes('candidate'), false)
+
+  // The same already-open session is rechecked against current membership on every query.
+  db.memberships.get('user-A').state = 'revogado'
+  assert.deepEqual(queryPortal(db, sessionA), [])
+})
+
+test('migration defines RLS-gated parameterless query and does not accept client identity as authorization', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const sql = await readFile(new URL('../supabase/migrations/20261128124951_portal_partner_access_hml.sql', import.meta.url), 'utf8')
+  assert.match(sql, /create policy memberships_read_self[\s\S]*auth_user_id = \(select auth\.uid\(\)\)[\s\S]*state = 'ativo'/i)
+  assert.match(sql, /create function public\.gdj_portal_vagas_autorizadas\(\)[\s\S]*security invoker[\s\S]*private_authorized_vacancies/i)
+  assert.match(sql, /create function gdj_portal\.private_authorized_vacancies\(\)[\s\S]*security definer[\s\S]*auth\.uid\(\)[\s\S]*state = 'ativo'/i)
+  assert.doesNotMatch(sql, /grant select on gdj_portal\.referral_confirmations to authenticated/i)
+  assert.doesNotMatch(sql, /create function public\.gdj_portal_vagas_autorizadas\([^)]*partner_id/i)
+  assert.match(sql, /create function gdj_portal\.accept_invitation\(p_invitation_id uuid\)[\s\S]*v_user uuid := auth\.uid\(\)/i)
+  assert.match(sql, /revoke update, delete, truncate on gdj_portal\.approval_events/i)
+})

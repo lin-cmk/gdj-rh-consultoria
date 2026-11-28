@@ -1,0 +1,7 @@
+-- Rollback for the isolated portal base only. This removes portal audit,
+-- invitation, membership and aggregate HML data; it does not touch gdj_intake.
+-- Do not apply to any shared or production database.
+begin;
+drop function if exists public.gdj_portal_vagas_autorizadas();
+drop schema if exists gdj_portal cascade;
+commit;
