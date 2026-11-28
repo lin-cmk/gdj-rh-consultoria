@@ -9,6 +9,7 @@ const fixture = () => ({
   invitation: null,
   partnerId: '33333333-3333-4333-8333-333333333333',
   memberships: new Map(),
+  activePartners: new Set(['partner-A', 'partner-B']),
   approvers: new Set(['gisele-fixture']),
   pendingApprovals: ['11111111-1111-4111-8111-111111111111'],
   vacancies: [
@@ -112,6 +113,19 @@ function queryTeamVacancies(db, session, params = {}) {
   }))
 }
 
+function createVacancy(db, session, title, params = {}) {
+  assert.deepEqual(Object.keys(params), [], 'vacancy creation accepts no client-selected identity or scope')
+  assert.ok(session?.userId, 'authenticated identity required')
+  assert.ok(title.trim() && title.trim().length <= 160, 'vacancy title must be valid')
+  const membership = db.memberships.get(session.userId)
+  assert.equal(membership?.state, 'ativo', 'active membership required')
+  assert.ok(db.activePartners.has(membership.partnerId), 'active partner required')
+  assert.equal([...db.memberships.values()].filter(value => value.state === 'ativo' && value.partnerId === membership.partnerId).length, 1)
+  const id = '77777777-7777-4777-8777-777777777777'
+  db.vacancies.push({ partner: membership.partnerId === 'partner-A' ? 'A' : 'B', id, title: title.trim(), state: 'aberta', confirmed: 0 })
+  return id
+}
+
 function queryPendingApprovals(db, session) {
   assert.ok(db.approvers.has(session?.userId), 'staff role must come from the server-side approver registry')
   return db.application === 'contrato_assinado'
@@ -195,11 +209,39 @@ test('partner query returns only own authorized vacancies and aggregate totals; 
   assert.deepEqual(queryPortal(db, sessionA), [])
 })
 
+test('vacancy creation derives partner from session, and fails for Gisele, unlinked user, or revoked open session', () => {
+  const db = fixture()
+  const sessionA = { userId: 'user-A' }
+  const sessionB = { userId: 'user-B' }
+  const gisele = { userId: 'gisele-fixture' }
+  const unlinked = { userId: 'unlinked-fixture' }
+  db.memberships.set('user-A', { partnerId: 'partner-A', state: 'ativo' })
+  db.memberships.set('user-B', { partnerId: 'partner-B', state: 'ativo' })
+
+  const created = createVacancy(db, sessionA, 'Vaga criada pelo Parceiro A')
+  assert.equal(created, '77777777-7777-4777-8777-777777777777')
+  assert.deepEqual(queryPortal(db, sessionA).map(row => row.title), ['Cargo HML A', 'Vaga criada pelo Parceiro A'])
+  assert.deepEqual(queryPortal(db, sessionB).map(row => row.title), ['Cargo HML B'])
+  assert.ok(queryTeamVacancies(db, gisele).some(row => row.vacancy_id === created))
+  assert.throws(() => createVacancy(db, gisele, 'Escopo de equipe'))
+  assert.throws(() => createVacancy(db, unlinked, 'Sem vínculo'))
+  assert.throws(() => createVacancy(db, sessionA, 'Tentativa de escolher B', { partner_id: 'partner-B' }))
+
+  db.memberships.get('user-A').state = 'revogado'
+  assert.deepEqual(queryPortal(db, sessionA), [])
+  assert.throws(() => createVacancy(db, sessionA, 'Sessão aberta após revogação'))
+})
+
 test('migration defines RLS-gated parameterless query and does not accept client identity as authorization', async () => {
   const { readFile } = await import('node:fs/promises')
   const sql = await readFile(new URL('../supabase/migrations/20261128124951_portal_partner_access_hml.sql', import.meta.url), 'utf8')
   assert.match(sql, /create policy memberships_read_self[\s\S]*auth_user_id = \(select auth\.uid\(\)\)[\s\S]*state = 'ativo'/i)
   assert.match(sql, /create function public\.gdj_portal_vagas_autorizadas\(\)[\s\S]*security invoker[\s\S]*private_authorized_vacancies/i)
+  assert.match(sql, /create function public\.gdj_portal_criar_vaga\(p_title text\)[\s\S]*security invoker[\s\S]*private_create_vacancy\(p_title\)/i)
+  assert.match(sql, /create function gdj_portal\.private_create_vacancy\(p_title text\)[\s\S]*security definer[\s\S]*auth\.uid\(\)[\s\S]*exactly one active partner membership required[\s\S]*insert into gdj_portal\.partner_vacancies[\s\S]*'aberta'/i)
+  assert.doesNotMatch(sql, /create function public\.gdj_portal_criar_vaga\([^)]*(partner_id|auth_user_id|role)/i)
+  assert.match(sql, /grant execute on function public\.gdj_portal_criar_vaga\(text\) to authenticated/i)
+  assert.match(sql, /revoke all on function public\.gdj_portal_criar_vaga\(text\) from public, anon/i)
   assert.match(sql, /create function public\.gdj_portal_vagas_equipe_autorizadas\(\)[\s\S]*security invoker[\s\S]*private_team_authorized_vacancies/i)
   assert.match(sql, /create function gdj_portal\.private_team_authorized_vacancies\(\)[\s\S]*security definer[\s\S]*auth\.uid\(\)[\s\S]*gisele_approver/i)
   assert.match(sql, /create function public\.gdj_portal_aprovacoes_pendentes\(\)[\s\S]*private_pending_approvals/i)

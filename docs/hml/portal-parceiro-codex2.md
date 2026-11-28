@@ -97,6 +97,23 @@ Consulta do portal depois do login fictício do Parceiro A:
 
 Parceiro B recebe apenas sua vaga fictícia e total; usuário sem membership, Gisele e sessão revogada recebem `[]`. Envie tentativas extras com `partner_id` ou `auth_user_id` no JSON do cliente e confirme que RPC não os aceita como argumentos. Confira a resposta serializada: nenhum nome, e-mail, telefone, currículo ou ID de candidato.
 
+### Contrato de criação de vaga (P01–P03)
+
+A tela chama a RPC autenticada `public.gdj_portal_criar_vaga` com apenas o título. O JWT da sessão é a única fonte de identidade; o backend exige um único membership ativo para `auth.uid()` ligado a um parceiro ativo. `partner_id`, `auth_user_id`, `role`, estado e ID da vaga não são parâmetros aceitos. A função gera `vacancy_id` no servidor e grava estado inicial `aberta`; usuário sem vínculo, membership revogado, parceiro não ativo, usuário com múltiplos vínculos ativos e Gisele sem vínculo de parceiro recebem erro de autorização. A lista administrativa permanece na RPC explícita `gdj_portal_vagas_equipe_autorizadas()`.
+
+Request PostgREST (payload fictício):
+
+```json
+{
+  "rpc": "gdj_portal_criar_vaga",
+  "args": { "p_title": "Vaga de teste do Parceiro A" }
+}
+```
+
+Response JSON do PostgREST: UUID criado, por exemplo `"77777777-7777-4777-8777-777777777777"`. A tela pode então recarregar `gdj_portal_vagas_autorizadas()`; para A a nova vaga aparece no escopo A com `confirmed_total: 0`, e não aparece para B. Payload com `partner_id` não corresponde à assinatura RPC e deve falhar como argumento desconhecido. Não exponha RPC interna `gdj_portal.private_create_vacancy` na API pública.
+
+Fixture de escopo: `user-A`/`partner-A` e `user-B`/`partner-B` têm memberships ativos fictícios; `gisele-fixture` está na tabela server-side `approvers`, mas sem membership de parceiro; `unlinked-fixture` não tem membership. Com a mesma sessão já aberta de A, alterar o membership para `revogado` faz leitura retornar `[]` e nova criação falhar. Essa é a verificação local do estado corrente; somente Auth/RLS em Supabase HML comprova o comportamento com JWT e `auth.sessions` reais.
+
 ## Matriz de teste e evidência necessária
 
 | Caso | Esperado |
@@ -111,6 +128,8 @@ Parceiro B recebe apenas sua vaga fictícia e total; usuário sem membership, Gi
 | aceite válido repetido | mesmo vínculo; um membership |
 | A lê B, B lê A, usuário sem vínculo e Gisele | zero linhas cruzadas/sem membership |
 | sessão já aberta consulta após revogação | zero linhas; Auth Admin revoga refresh/sessões |
+| parceiro cria vaga | RPC recebe só título, derive escopo do JWT, retorno é UUID e vaga fica invisível a B |
+| usuário sem vínculo / Gisele tenta criar vaga / membership revogado | RPC de criação negada |
 | resposta do portal | apenas vagas autorizadas e totais confirmados agregados |
 
 Os testes `npm run test:portal-hml` são simulação local em memória e não substituem as provas acima em Supabase Auth/RLS. Depois de identificar a branch Supabase HML, conferir `current_database()`, `auth.users`, schema `auth`, políticas RLS e grants antes de aplicar migration. Não aplicar em produção.
@@ -145,3 +164,5 @@ O diagnóstico local arquivado em `PARECER_FICHA_PORTAL_GDJ_2611.md` registrou q
 S04: o HTML do formulário mantém upload de PDF legítimo para o webhook; o fallback não envia PDF e grava metadados de candidatura diretamente. Antes de fechar acesso, preservar apenas o POST autenticado/validado do upload: allowlist PDF real pelo conteúdo/MIME, limite servidor, chave aleatória não previsível, bucket privado, leitura via URL assinada curta emitida após autorização da equipe, sem URL pública persistida. Auditar ações Apps Script que listam/baixam candidatos ou currículos (`listar_candidatos`, `dados_crm`, `vaga_publica`, criação/saída); bloquear leitura anônima e download sem identidade/role. Testes pendentes: anônimo não lê perfil/PDF; equipe autorizada consegue upload e download; parceiro não lê PDFs nem dados pessoais; upload continua aceito; URLs expiram e não são reutilizáveis. Isso requer HML com Auth e Storage isolados e revisão do backend; nenhum PDF/candidato real foi consultado.
 
 Resultado desta revisão local: `node tests/portal-partner-hml.test.js` passou 4/4; migration aplicada em PGlite descartável com `auth.uid()`/roles simulados: Gisele viu 1 aprovação pendente e 2 vagas da equipe; pelo RPC de parceiro viu 0; após aprovação, A viu só Cargo A/2 confirmados e B só Cargo B/1, sem vínculo 0; chamada de equipe como A negada; membership de A revogada fez a sessão aberta retornar 0. Isso verifica SQL e caminho explícito em PostgreSQL WASM local; não comprova Supabase Auth, sessão JWT real ou projeto HML GDJ.
+
+Adição local P01–P03 nesta revisão: `gdj_portal_criar_vaga({p_title})` e `gdj_portal.private_create_vacancy(text)` foram incluídas na migration/rollback. `npm run test:portal-hml` agora reporta 5/5 cenários, incluindo criação por A com visibilidade só para A, visão equipe da Gisele, negação para usuário sem vínculo e Gisele na RPC de criação, rejeição de escopo enviado pelo cliente e falha de criação/leitura após revogar o membership na sessão aberta. Este teste novo é fixture em memória + asserções estáticas do SQL; não aplica migration nem substitui execução PostgreSQL/Supabase. Um Supabase HML GDJ isolado com Auth, grant administrativo à Gisele e JWTs A/B continua pendente.

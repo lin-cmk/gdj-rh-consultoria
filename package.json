@@ -8,7 +8,7 @@
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test:portal-hml": "node --test tests/portal-partner-hml.test.js"
+    "test:portal-hml": "node tests/portal-partner-hml.test.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.112.4",

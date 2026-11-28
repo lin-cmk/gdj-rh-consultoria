@@ -489,6 +489,53 @@ as $$
   from gdj_portal.private_authorized_vacancies() q;
 $$;
 
+-- Partners can create a vacancy only in the scope derived from their current
+-- authenticated membership. The client supplies a title, never partner/user IDs.
+create function gdj_portal.private_create_vacancy(p_title text)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_user uuid := (select auth.uid());
+  v_partner uuid;
+  v_membership_count integer;
+  v_vacancy uuid := gen_random_uuid();
+begin
+  if v_user is null then
+    raise exception 'authentication required' using errcode = '42501';
+  end if;
+  if nullif(btrim(p_title), '') is null or length(btrim(p_title)) > 160 then
+    raise exception 'vacancy title invalid' using errcode = '22023';
+  end if;
+
+  select count(*)::integer, min(m.partner_id::text)::uuid
+    into v_membership_count, v_partner
+  from gdj_portal.memberships m
+  join gdj_portal.partners p on p.partner_id = m.partner_id and p.state = 'ativo'
+  where m.auth_user_id = v_user and m.state = 'ativo';
+  if v_membership_count <> 1 then
+    raise exception 'exactly one active partner membership required' using errcode = '42501';
+  end if;
+
+  insert into gdj_portal.partner_vacancies (partner_id, vacancy_id, title, state)
+  values (v_partner, v_vacancy, btrim(p_title), 'aberta');
+  return v_vacancy;
+end;
+$$;
+
+-- Stable PostgREST contract for the screen. Session and partner scope are
+-- resolved again in the private function; no caller-provided scope is trusted.
+create function public.gdj_portal_criar_vaga(p_title text)
+returns uuid
+language sql
+security invoker
+set search_path = ''
+as $$
+  select gdj_portal.private_create_vacancy(p_title);
+$$;
+
 -- Explicit staff pathway: separate from partner RPC; only aggregate-safe rows.
 -- Authorization comes from the server-side approver registry and auth.uid().
 create function gdj_portal.private_team_authorized_vacancies()
@@ -568,13 +615,17 @@ $$;
 
 revoke all on function public.gdj_portal_vagas_autorizadas() from public, anon;
 grant execute on function public.gdj_portal_vagas_autorizadas() to authenticated;
+revoke all on function public.gdj_portal_criar_vaga(text) from public, anon;
+grant execute on function public.gdj_portal_criar_vaga(text) to authenticated;
 grant execute on function public.gdj_portal_vagas_equipe_autorizadas() to authenticated;
 grant execute on function public.gdj_portal_aprovacoes_pendentes() to authenticated;
 grant execute on function public.gdj_portal_aprovar_inscricao(uuid,text,text) to authenticated;
 grant execute on function gdj_portal.private_authorized_vacancies() to authenticated;
+grant execute on function gdj_portal.private_create_vacancy(text) to authenticated;
 grant execute on function gdj_portal.private_team_authorized_vacancies() to authenticated;
 grant execute on function gdj_portal.private_pending_approvals() to authenticated;
 revoke all on function gdj_portal.private_authorized_vacancies() from public, anon;
+revoke all on function gdj_portal.private_create_vacancy(text) from public, anon;
 revoke all on function gdj_portal.private_team_authorized_vacancies() from public, anon;
 revoke all on function gdj_portal.private_pending_approvals() from public, anon;
 revoke all on function public.gdj_portal_vagas_equipe_autorizadas() from public, anon;
