@@ -14,3 +14,17 @@ Resultados observados:
 - Rollback removeu as tabelas novas e preservou `gdj_portal.applications` do portal base.
 
 Essa execução simulou `auth.uid()` com GUC local e `SET ROLE`; não utilizou Supabase Auth, JWT, PostgREST ou sessão real. Não comprova isolamento HML GDJ.
+
+## Revisão v2 complementar — 28/11/2026
+
+Executado com PGlite 0.5.13 em banco em memória, aplicando as migrations de intake existentes, portal base, `20261128200914_gdj_portal_crm_vagas.sql`, `20261128210253_gdj_portal_staff_ficha_submission.sql` e o script `docs/hml/portal-vagas-owner-hardening.sql`.
+
+- Lista da sessão A: somente a vaga A; campos comerciais/total sem fonte retornaram `NULL`. Detalhe B por A: `[]`.
+- Criação com a mesma chave: ambas as chamadas retornaram o mesmo UUID de solicitação. Contexto adulterado, IDs de organização no payload, ID de vaga em argumento não declarado, leitura direta de tabela e `UPDATE` comercial direto foram negados.
+- Parceiro não conseguiu gravar aprovação nem enviar ficha pela RPC interna (`42501`). A fixture Gisele conseguiu. A rota transacional gravou 1 ficha, 1 aplicação, 1 evento comercial e 2 etapas de entrega. Retry com mesmo payload/`submissionId` retornou o mesmo protocolo; consulta após tentativa não autorizada confirmou zero ficha criada.
+- Após revogar membership de A, a próxima chamada na mesma sessão simulada retornou `42501`.
+- Rollback de owner/hardening, migration de envio interno e migration v2 terminou preservando `gdj_portal.applications` e removendo objetos da proposta v2.
+
+Correção de fixture para aderir à origem não confirmada: na reexecução de 28/11, `closure_status` também foi semeado como `NULL` (as outras métricas comerciais já eram nulas). A saída não infere status a partir do valor padrão visual do CRM.
+
+São resultados de SQL/mocks locais, não de Supabase Auth real ou HML GDJ. Não enviar convite real, não sincronizar dados CRM e não interpretar esses resultados como liberação do portal.
