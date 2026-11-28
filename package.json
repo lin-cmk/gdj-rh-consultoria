@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:ficha-intake": "node --test tests/ficha-intake-api.test.js",
+    "hml:ficha-intake": "node tests/hml/ficha-api-hml.mjs --apply"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.112.4",
@@ -24,6 +26,7 @@
     "@vitejs/plugin-react": "^6.1.0",
     "autoprefixer": "^10.5.4",
     "oxlint": "^1.79.0",
+    "pg": "8.23.1",
     "postcss": "^8.5.26",
     "tailwindcss": "^4.3.3",
     "vite": "^8.2.2"
