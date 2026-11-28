@@ -61,7 +61,7 @@ Exemplo de resposta fictícia; `null` significa que o CRM não fornece/confirmou
     "payment_conditions":null,
     "replacement_warranty_state":null,
     "replacement_warranty_months":null,
-    "closure_status":"aberta",
+    "closure_status":null,
     "commercial_approval_state":null,
     "confirmed_total":null
   }
@@ -86,14 +86,14 @@ Não cria diretamente a vaga comercial: registra pedido para fluxo interno do CR
 
 ```json
 {
-  "p_context_kind":"consultoria",
-  "p_idempotency_key":"99999999-9999-4999-8999-999999999999",
-  "p_title":"Pessoa analista (fixture)",
-  "p_description":"Descrição fictícia para homologação",
-  "p_location":"Cidade fixture",
-  "p_quantity":1,
-  "p_work_arrangement":"híbrido",
-  "p_requirements":"Requisitos fictícios"
+  "contextKind":"consultoria",
+  "idempotencyKey":"99999999-9999-4999-8999-999999999999",
+  "title":"Pessoa analista (fixture)",
+  "description":"Descrição fictícia para homologação",
+  "location":"Cidade fixture",
+  "quantity":1,
+  "workArrangement":"híbrido",
+  "requirements":"Requisitos fictícios"
 }
 ```
 
