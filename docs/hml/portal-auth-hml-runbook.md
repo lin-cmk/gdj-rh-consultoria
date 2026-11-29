@@ -38,7 +38,7 @@ As duas migrations P01 não têm rollback versionado. Não executar a pilha comp
    ```sh
    git status --short --branch
    git rev-parse HEAD
-   supabase migration list --remote --project-ref "$GDJ_HML_PROJECT_REF"
+   supabase migration list --remote="$GDJ_HML_PROJECT_REF"
    ```
 
    O valor de `GDJ_HML_PROJECT_REF` deve vir do projeto confirmado acima. Se o comando exibir histórico existente inesperado, migration divergente ou projeto de produção, parar. Não usar `--include-all`, reparo de histórico ou `db reset`.
