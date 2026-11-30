@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portal do Parceiro GDJ · HML</title>
+<!-- P04 · tela mínima para o aceite em HML. Liga SOMENTE no Supabase HML qyvdrusxxaxfjasmddfe. -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#667085; --line:#e4e7ec; --brand:#b7791f; --ok:#027a48; --bad:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:#111827; color:#fff; padding:14px 16px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+  header b { color:#fbbf24; }
+  .tag { font-size:12px; background:#fbbf24; color:#111827; padding:2px 8px; border-radius:99px; font-weight:600; }
+  main { max-width:860px; margin:0 auto; padding:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
+  h2 { margin:0 0 8px; font-size:17px; }
+  p.muted, .muted { color:var(--muted); font-size:13px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:8px 0 4px; }
+  input { width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font:inherit; }
+  button { padding:9px 14px; border:0; border-radius:8px; background:var(--brand); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+  button.sec { background:#e4e7ec; color:var(--ink); }
+  button.ok { background:var(--ok); } button.bad { background:var(--bad); }
+  button:disabled { opacity:.5; cursor:default; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:end; }
+  .row > div { flex:1 1 220px; }
+  .msg { padding:10px 12px; border-radius:8px; margin:8px 0; font-size:14px; }
+  .msg.ok { background:#ecfdf3; color:var(--ok); } .msg.err { background:#fef3f2; color:var(--bad); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:4px 14px; }
+  .grid .full { grid-column:1 / -1; }
+  select, textarea { width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font:inherit; background:#fff; }
+  .pedido { border:1px solid var(--line); border-radius:10px; padding:12px; margin:10px 0; }
+  .pedido dl { display:grid; grid-template-columns:max-content 1fr; gap:2px 12px; margin:8px 0; font-size:13px; }
+  .pedido dt { color:var(--muted); } .pedido dd { margin:0; white-space:pre-wrap; }
+  .hidden { display:none; }
+  code { background:#f2f4f7; padding:1px 5px; border-radius:4px; font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <div><b>GDJ Vertex</b> · Portal do Parceiro <span class="tag">HML · teste</span></div>
+  <div id="who" class="muted" style="color:#cbd5e1"></div>
+</header>
+<main>
+  <div id="flash"></div>
+
+  <section id="cfg" class="card hidden">
+    <h2>Configuração (uma vez por navegador)</h2>
+    <p class="muted">Cole a chave <b>anon public</b> do projeto HML (Supabase → Settings → API Keys → Legacy → anon). Ela é pública, mas fica só neste navegador. Nunca cole a service_role.</p>
+    <label for="anon">Chave anon do HML</label>
+    <input id="anon" autocomplete="off" placeholder="eyJ...">
+    <div style="margin-top:10px"><button id="saveCfg">Salvar</button></div>
+  </section>
+
+  <section id="login" class="card hidden">
+    <h2>Entrar</h2>
+    <label for="email">E-mail</label><input id="email" type="email" autocomplete="username">
+    <label for="pw">Senha</label><input id="pw" type="password" autocomplete="current-password">
+    <div style="margin-top:10px" class="row"><button id="doLogin">Entrar</button><button id="resetCfg" class="sec">Trocar chave</button></div>
+  </section>
+
+  <section id="equipe" class="hidden">
+    <div class="card">
+      <h2>Fila de aprovação (equipe GDJ)</h2>
+      <p class="muted">Parceiros com contrato assinado aguardando decisão. Aprovar libera o convite; reprovar encerra a inscrição.</p>
+      <div id="fila"></div>
+    </div>
+    <div class="card">
+      <h2>Pedidos de vaga dos parceiros</h2>
+      <p class="muted">"Criar vaga no CRM" cria a vaga com o perfil enviado e libera a vaga no painel do parceiro.</p>
+      <div id="pedidosEquipe"></div>
+    </div>
+    <div class="card">
+      <h2>Vagas dos parceiros (visão da equipe)</h2>
+      <div id="vagasEquipe"></div>
+    </div>
+  </section>
+
+  <section id="parceiro" class="hidden">
+    <div class="card">
+      <h2>Minhas vagas</h2>
+      <p class="muted">Só aparecem as vagas da sua consultoria. "Encaminhados" é o total de candidatos confirmados.</p>
+      <div id="vagasParceiro"></div>
+    </div>
+    <div class="card">
+      <h2>Solicitar vaga · Perfil da vaga</h2>
+      <p class="muted">Os mesmos dados do Perfil da vaga da ficha de parceria. O pedido vai para a equipe GDJ, que cria a vaga no CRM. * obrigatório.</p>
+      <div class="grid">
+        <div><label for="pv_cargo">Cargo *</label><input id="pv_cargo" maxlength="160" placeholder="Ex.: Auxiliar de logística"></div>
+        <div><label for="pv_quantidade">Quantidade de vagas *</label><input id="pv_quantidade" type="number" min="1" max="1000" value="1"></div>
+        <div><label for="pv_local_trabalho">Local de trabalho</label><input id="pv_local_trabalho" maxlength="300" placeholder="Cidade / bairro"></div>
+        <div><label for="pv_modelo_trabalho">Modelo de trabalho</label><select id="pv_modelo_trabalho"><option value="">Selecione</option><option>Presencial</option><option>Híbrido</option><option>Remoto</option></select></div>
+        <div><label for="pv_salario_beneficios">Salário e benefícios</label><input id="pv_salario_beneficios" maxlength="1000"></div>
+        <div><label for="pv_jornada">Jornada / escala</label><input id="pv_jornada" maxlength="300" placeholder="Ex.: 6x1, 08h às 17h"></div>
+        <div class="full"><label for="pv_requisitos_obrigatorios">Requisitos técnicos e comportamentais obrigatórios *</label><textarea id="pv_requisitos_obrigatorios" maxlength="3000" rows="3"></textarea></div>
+        <div class="full"><label for="pv_requisitos_desejaveis">Requisitos desejáveis</label><textarea id="pv_requisitos_desejaveis" maxlength="3000" rows="2"></textarea></div>
+        <div><label for="pv_etapas_prazo">Etapas e prazo de seleção</label><input id="pv_etapas_prazo" maxlength="1000"></div>
+        <div><label for="pv_responsavel_operacional">Responsável operacional</label><input id="pv_responsavel_operacional" maxlength="200"></div>
+        <div class="full"><label for="pv_observacoes">Observações</label><textarea id="pv_observacoes" maxlength="2000" rows="2"></textarea></div>
+      </div>
+      <div style="margin-top:12px"><button id="criar">Enviar pedido de vaga</button></div>
+    </div>
+    <div class="card">
+      <h2>Meus pedidos de vaga</h2>
+      <div id="meusPedidos"></div>
+    </div>
+  </section>
+
+  <section id="semAcesso" class="card hidden">
+    <h2>Acesso ainda não liberado</h2>
+    <p class="muted">Seu login funciona, mas sua consultoria ainda não tem vínculo ativo com a GDJ. Fale com a equipe GDJ.</p>
+  </section>
+
+  <div id="sair" class="hidden"><button class="sec" id="logout">Sair</button></div>
+</main>
+<script>
+const HML_URL = 'https://qyvdrusxxaxfjasmddfe.supabase.co';
+const KEY_STORE = 'gdj_portal_hml_anon';
+const $ = id => document.getElementById(id);
+let sb = null, sbKey = '';
+window.addEventListener('beforeunload', e => { e.preventDefault(); e.returnValue = ''; });
+
+function flash(text, kind) {
+  $('flash').innerHTML = text ? `<div class="msg ${kind || 'ok'}">${esc(text)}</div>` : '';
+}
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function show(ids) { ['cfg','login','equipe','parceiro','semAcesso','sair'].forEach(id => $(id).classList.toggle('hidden', !ids.includes(id))); }
+function readKey() { try { return localStorage.getItem(KEY_STORE) || ''; } catch { return ''; } }
+function keyIsHmlAnon(k) {
+  try {
+    const p = JSON.parse(atob(k.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
+    return p.role === 'anon' && p.ref === 'qyvdrusxxaxfjasmddfe';
+  } catch { return false; }
+}
+function friendly(err) {
+  const c = err && (err.code || '');
+  if (c === '42501') return 'Sem permissão para esta ação.';
+  if (c === '23514') return 'Ação fora de ordem (ex.: convite antes da aprovação).';
+  if (c === '23505') return 'Registro já existe.';
+  return (err && err.message) ? err.message : 'Erro inesperado.';
+}
+const ESTADO = { aguardando_crm: 'Aguardando equipe GDJ', criada_no_crm: 'Vaga criada no CRM', recusada: 'Recusado' };
+const PV = ['cargo','quantidade','local_trabalho','modelo_trabalho','salario_beneficios','jornada','requisitos_obrigatorios','requisitos_desejaveis','etapas_prazo','responsavel_operacional','observacoes'];
+const PV_LABEL = { local_trabalho:'Local', modelo_trabalho:'Modelo', salario_beneficios:'Salário e benefícios', jornada:'Jornada / escala', requisitos_obrigatorios:'Requisitos obrigatórios', requisitos_desejaveis:'Requisitos desejáveis', etapas_prazo:'Etapas e prazo', responsavel_operacional:'Responsável operacional', observacoes:'Observações' };
+let pedidoKey = null, pedidoSnap = '';
+function pedidoCard(r) {
+  const rows = Object.keys(PV_LABEL).filter(k => r[k]).map(k => `<dt>${esc(PV_LABEL[k])}</dt><dd>${esc(r[k])}</dd>`).join('');
+  const acoes = r.state === 'aguardando_crm' ? `<div class="row"><button class="ok" data-ped="criar_no_crm" data-id="${esc(r.request_id)}">Criar vaga no CRM</button><button class="bad" data-ped="recusar" data-id="${esc(r.request_id)}">Recusar</button></div>` : '';
+  return `<div class="pedido"><b>${esc(r.cargo)}</b> · ${esc(r.quantidade)} vaga(s) · <span class="muted">${esc(r.consultoria)} · ${esc(fmt(r.created_at))} · ${esc(ESTADO[r.state] || r.state)}</span><dl>${rows}</dl>${acoes}</div>`;
+}
+function fmt(ts) { try { return new Date(ts).toLocaleString('pt-BR'); } catch { return ts; } }
+function tableVagas(rows, withPartner) {
+  if (!rows.length) return '<p class="muted">Nenhuma vaga.</p>';
+  return `<table><thead><tr>${withPartner ? '<th>Parceiro</th>' : ''}<th>Cargo</th><th>Situação</th><th>Encaminhados</th></tr></thead><tbody>` +
+    rows.map(r => `<tr>${withPartner ? `<td class="muted">${esc(String(r.partner_id).slice(0,8))}</td>` : ''}<td>${esc(r.title)}</td><td>${esc(r.state)}</td><td>${esc(r.confirmed_total)}</td></tr>`).join('') +
+    '</tbody></table>';
+}
+
+async function boot() {
+  const k = readKey();
+  if (!k || !keyIsHmlAnon(k)) { show(['cfg']); return; }
+  if (!sb || sbKey !== k) { sb = window.supabase.createClient(HML_URL, k, { auth: { storageKey: 'gdj-portal-hml-auth' } }); sbKey = k; }
+  const { data, error } = await sb.auth.getSession();
+  if (error) { show(['login']); flash('Sessão: ' + error.message, 'err'); return; }
+  if (!data.session) { show(['login']); $('who').textContent = ''; return; }
+  $('who').textContent = data.session.user.email;
+  flash('');
+  await carregar();
+}
+
+async function carregar() {
+  const fila = await sb.rpc('gdj_portal_aprovacoes_pendentes');
+  if (fila.error && fila.error.code !== '42501') flash('Fila: ' + friendly(fila.error) + (fila.error.code ? ' (' + fila.error.code + ')' : ''), 'err');
+  if (!fila.error) {
+    show(['equipe','sair']);
+    $('fila').innerHTML = fila.data.length ? `<table><thead><tr><th>Inscrição</th><th>Contrato assinado em</th><th></th></tr></thead><tbody>` +
+      fila.data.map(r => `<tr><td><code>${esc(r.submission_id.slice(0,8))}</code></td><td>${esc(fmt(r.signed_at))}</td>
+        <td class="row"><button class="ok" data-dec="aprovada" data-id="${esc(r.submission_id)}">Aprovar</button>
+        <button class="bad" data-dec="rejeitada" data-id="${esc(r.submission_id)}">Reprovar</button></td></tr>`).join('') + '</tbody></table>'
+      : '<p class="muted">Nenhuma inscrição aguardando.</p>';
+    const pe = await sb.rpc('gdj_portal_solicitacoes_equipe');
+    $('pedidosEquipe').innerHTML = pe.error ? `<div class="msg err">${esc(friendly(pe.error))}</div>` : (pe.data.length ? pe.data.map(pedidoCard).join('') : '<p class="muted">Nenhum pedido.</p>');
+    const ve = await sb.rpc('gdj_portal_vagas_equipe_autorizadas');
+    $('vagasEquipe').innerHTML = ve.error ? `<div class="msg err">${esc(friendly(ve.error))}</div>` : tableVagas(ve.data, true);
+    return;
+  }
+  const vp = await sb.rpc('gdj_portal_vagas_autorizadas');
+  if (vp.error) { show(['semAcesso','sair']); return; }
+  // Sem vínculo ativo também devolve lista vazia, por desenho (não revela quem é parceiro).
+  show(['parceiro','sair']);
+  $('vagasParceiro').innerHTML = tableVagas(vp.data, false);
+  const mp = await sb.rpc('gdj_portal_minhas_solicitacoes');
+  if (mp.error && mp.error.code === '42501') { show(['semAcesso','sair']); return; }
+  $('meusPedidos').innerHTML = mp.error ? `<div class="msg err">${esc(friendly(mp.error))}</div>` : (mp.data.length ?
+    '<table><thead><tr><th>Cargo</th><th>Qtd.</th><th>Enviado em</th><th>Situação</th></tr></thead><tbody>' +
+    mp.data.map(r => `<tr><td>${esc(r.cargo)}</td><td>${esc(r.quantidade)}</td><td>${esc(fmt(r.created_at))}</td><td>${esc(ESTADO[r.state] || r.state)}</td></tr>`).join('') + '</tbody></table>'
+    : '<p class="muted">Nenhum pedido enviado.</p>');
+}
+
+document.addEventListener('click', async ev => {
+  const p = ev.target.closest('button[data-ped]');
+  if (p) {
+    const dec = p.dataset.ped;
+    const nota = dec === 'recusar' ? (prompt('Motivo da recusa (opcional):') || null) : null;
+    p.disabled = true;
+    const { error } = await sb.rpc('gdj_portal_decidir_solicitacao', { p_request_id: p.dataset.id, p_decisao: dec, p_nota: nota });
+    if (error) flash(friendly(error), 'err'); else flash(dec === 'criar_no_crm' ? 'Vaga criada no CRM.' : 'Pedido recusado.');
+    await carregar();
+    return;
+  }
+  const b = ev.target.closest('button[data-dec]');
+  if (!b) return;
+  const dec = b.dataset.dec;
+  const nota = dec === 'rejeitada' ? (prompt('Motivo da reprovação (opcional):') || null) : 'aprovado no portal HML';
+  b.disabled = true;
+  const { error } = await sb.rpc('gdj_portal_aprovar_inscricao', { p_submission_id: b.dataset.id, p_decision: dec, p_note: nota });
+  if (error) flash(friendly(error), 'err'); else flash(dec === 'aprovada' ? 'Inscrição aprovada.' : 'Inscrição reprovada.');
+  await carregar();
+});
+
+$('saveCfg').onclick = () => {
+  const k = $('anon').value.trim();
+  if (!keyIsHmlAnon(k)) { flash('Essa não é a chave anon do HML (qyvdrusxxaxfjasmddfe).', 'err'); return; }
+  try { localStorage.setItem(KEY_STORE, k); } catch {}
+  $('anon').value = ''; flash(''); boot();
+};
+$('resetCfg').onclick = () => { try { localStorage.removeItem(KEY_STORE); } catch {} boot(); };
+$('doLogin').onclick = async () => {
+  const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('pw').value });
+  $('pw').value = '';
+  if (error) { flash('Login não aceito: ' + error.message, 'err'); return; }
+  boot();
+};
+$('logout').onclick = async () => { await sb.auth.signOut(); boot(); };
+$('criar').onclick = async () => {
+  const perfil = {};
+  PV.forEach(k => { perfil[k] = $('pv_' + k).value.trim(); });
+  if (!perfil.cargo) { flash('Informe o cargo.', 'err'); return; }
+  if (!perfil.requisitos_obrigatorios) { flash('Informe os requisitos obrigatórios.', 'err'); return; }
+  const snap = JSON.stringify(perfil);
+  if (snap !== pedidoSnap) { pedidoSnap = snap; pedidoKey = crypto.randomUUID(); }
+  $('criar').disabled = true;
+  const { error } = await sb.rpc('gdj_portal_solicitar_vaga', { p_idempotency_key: pedidoKey, p_perfil: perfil });
+  $('criar').disabled = false;
+  if (error) { flash(friendly(error), 'err'); return; }
+  flash('Pedido de vaga enviado para a equipe GDJ.');
+  PV.forEach(k => { $('pv_' + k).value = k === 'quantidade' ? '1' : ''; });
+  pedidoSnap = ''; pedidoKey = null;
+  await carregar();
+};
+boot();
+</script>
+</body>
+</html>

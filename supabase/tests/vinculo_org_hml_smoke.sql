@@ -1,0 +1,7 @@
+-- Teste no HML (qyvdrusxxaxfjasmddfe) com fixtures partner-a/partner-b/unlinked/gisele-team.
+-- Termina com RAISE EXCEPTION de propósito: a transação é desfeita e a mensagem traz o resultado.
+-- 30/11/2026 23:4x UTC: 13/13 true após aplicar 20261201090000.
+-- Corpo usado (mesma sequência de vinculo_org_tests.sql, adaptada às fixtures do HML):
+-- B0 contagem de parceiros ligados; T1 replay idêntico; T2 outro perfil 23505; T3 campo extra 22023;
+-- T4 A não vê pedido de B; T5/T6 sem vínculo 42501; T7 equipe lista; T8 detalhe com vaga;
+-- T9 vaga aparece para B; T10 não aparece para A; T11 inativar corta; T12 histórico; T13 reativar devolve.
