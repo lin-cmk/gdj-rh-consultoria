@@ -8,6 +8,7 @@ import BlogPost from './pages/BlogPost.jsx'
 import LandingNR1 from './pages/LandingNR1.jsx'
 import Contato from './pages/Contato.jsx'
 import Vagas from './pages/Vagas.jsx'
+import Parcerias from './pages/Parcerias.jsx'
 
 /* ============================================================
  * CHAT DA SANDRA (atendimento + captação) — n8n /webhook/site-chat
@@ -140,6 +141,7 @@ function SandraChat() {
 }
 
 function App() {
+  const isPartnerPage = /^\/parcerias\/?$/i.test(window.location.pathname)
   return (
     <>
       <Routes>
@@ -151,8 +153,9 @@ function App() {
         <Route path="/nr1" element={<LandingNR1 />} />
         <Route path="/contato" element={<Contato />} />
         <Route path="/vagas" element={<Vagas />} />
+        <Route path="/parcerias" element={<Parcerias />} />
       </Routes>
-      <SandraChat />
+      {!isPartnerPage && <SandraChat />}
     </>
   )
 }
