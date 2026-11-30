@@ -95,7 +95,7 @@
 const HML_URL = 'https://qyvdrusxxaxfjasmddfe.supabase.co';
 const KEY_STORE = 'gdj_portal_hml_anon';
 const $ = id => document.getElementById(id);
-let sb = null;
+let sb = null, sbKey = '';
 
 function flash(text, kind) {
   $('flash').innerHTML = text ? `<div class="msg ${kind || 'ok'}">${esc(text)}</div>` : '';
@@ -127,8 +127,9 @@ function tableVagas(rows, withPartner) {
 async function boot() {
   const k = readKey();
   if (!k || !keyIsHmlAnon(k)) { show(['cfg']); return; }
-  sb = window.supabase.createClient(HML_URL, k, { auth: { storageKey: 'gdj-portal-hml-auth' } });
-  const { data } = await sb.auth.getSession();
+  if (!sb || sbKey !== k) { sb = window.supabase.createClient(HML_URL, k, { auth: { storageKey: 'gdj-portal-hml-auth' } }); sbKey = k; }
+  const { data, error } = await sb.auth.getSession();
+  if (error) { show(['login']); flash('Sessão: ' + error.message, 'err'); return; }
   if (!data.session) { show(['login']); $('who').textContent = ''; return; }
   $('who').textContent = data.session.user.email;
   flash('');
@@ -137,6 +138,7 @@ async function boot() {
 
 async function carregar() {
   const fila = await sb.rpc('gdj_portal_aprovacoes_pendentes');
+  if (fila.error && fila.error.code !== '42501') flash('Fila: ' + friendly(fila.error) + (fila.error.code ? ' (' + fila.error.code + ')' : ''), 'err');
   if (!fila.error) {
     show(['equipe','sair']);
     $('fila').innerHTML = fila.data.length ? `<table><thead><tr><th>Inscrição</th><th>Contrato assinado em</th><th></th></tr></thead><tbody>` +
