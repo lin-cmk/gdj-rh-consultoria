@@ -15,6 +15,7 @@ export default function Footer() {
           <h4 className="font-semibold text-dourado-metalico mb-4">Navegacao</h4>
           <ul className="space-y-2 text-sm text-branco-gelo/80">
             <li><Link to="/sobre" className="hover:text-dourado-claro">Sobre</Link></li>
+            <li><Link to="/vagas" className="hover:text-dourado-claro">Vagas</Link></li>
             <li><Link to="/blog" className="hover:text-dourado-claro">Blog</Link></li>
             <li><Link to="/nr1" className="hover:text-dourado-claro">Manual NR1</Link></li>
             <li><Link to="/contato" className="hover:text-dourado-claro">Contato</Link></li>

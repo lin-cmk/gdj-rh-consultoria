@@ -13,6 +13,7 @@ export default function Header() {
   const links = [
     { to: '/', label: 'Início' },
     { to: '/sobre', label: 'Sobre' },
+    { to: '/vagas', label: 'Vagas' },
     { to: '/blog', label: 'Blog' },
     { to: '/contato', label: 'Contato' },
   ]
