@@ -138,7 +138,12 @@ function keyIsHmlAnon(k) {
 }
 function friendly(err) {
   const c = err && (err.code || '');
-  if (c === '42501') return 'Sem permissão para esta ação.';
+  if (c === '42501' || c === 'access_denied') return 'Sem permissão para esta ação.';
+  if (c === 'invalid_transition') return 'Este pedido já foi decidido ou o estado não permite a ação.';
+  if (c === 'idempotency_conflict') return 'Este envio já foi registrado com outro conteúdo. Recarregue e envie de novo.';
+  if (c === 'invalid_session' || c === 'unauthenticated') return 'Sessão expirada. Entre de novo.';
+  if (c === 'portal_not_configured') return 'A API do portal ainda não está configurada neste deploy.';
+  if (c === 'not_found') return 'Pedido não encontrado.';
   if (c === '23514') return 'Ação fora de ordem (ex.: convite antes da aprovação).';
   if (c === '23505') return 'Registro já existe.';
   return (err && err.message) ? err.message : 'Erro inesperado.';
@@ -147,6 +152,27 @@ const ESTADO = { aguardando_crm: 'Aguardando equipe GDJ', criada_no_crm: 'Vaga c
 const PV = ['cargo','quantidade','local_trabalho','modelo_trabalho','salario_beneficios','jornada','requisitos_obrigatorios','requisitos_desejaveis','etapas_prazo','responsavel_operacional','observacoes'];
 const PV_LABEL = { local_trabalho:'Local', modelo_trabalho:'Modelo', salario_beneficios:'Salário e benefícios', jornada:'Jornada / escala', requisitos_obrigatorios:'Requisitos obrigatórios', requisitos_desejaveis:'Requisitos desejáveis', etapas_prazo:'Etapas e prazo', responsavel_operacional:'Responsável operacional', observacoes:'Observações' };
 let pedidoKey = null, pedidoSnap = '';
+
+// Pedidos de vaga passam pela API do site (/api/portal/solicitacoes), no mesmo domínio
+// do deploy. A API usa o JWT desta sessão; escopo e permissão continuam nas RPCs.
+const API_BASE = location.protocol.startsWith('http') ? location.origin : '';
+async function api(path, method = 'GET', body) {
+  if (!API_BASE) return { error: { code: 'sem_api', message: 'Abra esta página pelo endereço do site (Vercel) para usar a API.' } };
+  const { data } = await sb.auth.getSession();
+  const token = data && data.session && data.session.access_token;
+  if (!token) return { error: { code: 'invalid_session', message: 'Sessão expirada. Entre de novo.' } };
+  let r, j;
+  try {
+    r = await fetch(API_BASE + path, {
+      method,
+      headers: Object.assign({ Authorization: 'Bearer ' + token }, body ? { 'Content-Type': 'application/json' } : {}),
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch { return { error: { code: 'rede', message: 'Não foi possível falar com a API.' } }; }
+  try { j = await r.json(); } catch { j = null; }
+  if (!j || !j.ok) return { error: { code: j && j.error && j.error.code || ('http_' + r.status), message: j && j.error && j.error.message, status: r.status } };
+  return { data: j.data };
+}
 function pedidoCard(r) {
   const rows = Object.keys(PV_LABEL).filter(k => r[k]).map(k => `<dt>${esc(PV_LABEL[k])}</dt><dd>${esc(r[k])}</dd>`).join('');
   const acoes = r.state === 'aguardando_crm' ? `<div class="row"><button class="ok" data-ped="criar_no_crm" data-id="${esc(r.request_id)}">Criar vaga no CRM</button><button class="bad" data-ped="recusar" data-id="${esc(r.request_id)}">Recusar</button></div>` : '';
@@ -182,7 +208,7 @@ async function carregar() {
         <td class="row"><button class="ok" data-dec="aprovada" data-id="${esc(r.submission_id)}">Aprovar</button>
         <button class="bad" data-dec="rejeitada" data-id="${esc(r.submission_id)}">Reprovar</button></td></tr>`).join('') + '</tbody></table>'
       : '<p class="muted">Nenhuma inscrição aguardando.</p>';
-    const pe = await sb.rpc('gdj_portal_solicitacoes_equipe');
+    const pe = await api('/api/portal/solicitacoes?escopo=equipe');
     $('pedidosEquipe').innerHTML = pe.error ? `<div class="msg err">${esc(friendly(pe.error))}</div>` : (pe.data.length ? pe.data.map(pedidoCard).join('') : '<p class="muted">Nenhum pedido.</p>');
     const ve = await sb.rpc('gdj_portal_vagas_equipe_autorizadas');
     $('vagasEquipe').innerHTML = ve.error ? `<div class="msg err">${esc(friendly(ve.error))}</div>` : tableVagas(ve.data, true);
@@ -193,8 +219,8 @@ async function carregar() {
   // Sem vínculo ativo também devolve lista vazia, por desenho (não revela quem é parceiro).
   show(['parceiro','sair']);
   $('vagasParceiro').innerHTML = tableVagas(vp.data, false);
-  const mp = await sb.rpc('gdj_portal_minhas_solicitacoes');
-  if (mp.error && mp.error.code === '42501') { show(['semAcesso','sair']); return; }
+  const mp = await api('/api/portal/solicitacoes');
+  if (mp.error && mp.error.code === 'access_denied') { show(['semAcesso','sair']); return; }
   $('meusPedidos').innerHTML = mp.error ? `<div class="msg err">${esc(friendly(mp.error))}</div>` : (mp.data.length ?
     '<table><thead><tr><th>Cargo</th><th>Qtd.</th><th>Enviado em</th><th>Situação</th></tr></thead><tbody>' +
     mp.data.map(r => `<tr><td>${esc(r.cargo)}</td><td>${esc(r.quantidade)}</td><td>${esc(fmt(r.created_at))}</td><td>${esc(ESTADO[r.state] || r.state)}</td></tr>`).join('') + '</tbody></table>'
@@ -207,7 +233,7 @@ document.addEventListener('click', async ev => {
     const dec = p.dataset.ped;
     const nota = dec === 'recusar' ? (prompt('Motivo da recusa (opcional):') || null) : null;
     p.disabled = true;
-    const { error } = await sb.rpc('gdj_portal_decidir_solicitacao', { p_request_id: p.dataset.id, p_decisao: dec, p_nota: nota });
+    const { error } = await api('/api/portal/solicitacoes', 'PATCH', nota ? { requestId: p.dataset.id, decisao: dec, nota } : { requestId: p.dataset.id, decisao: dec });
     if (error) flash(friendly(error), 'err'); else flash(dec === 'criar_no_crm' ? 'Vaga criada no CRM.' : 'Pedido recusado.');
     await carregar();
     return;
@@ -244,7 +270,7 @@ $('criar').onclick = async () => {
   const snap = JSON.stringify(perfil);
   if (snap !== pedidoSnap) { pedidoSnap = snap; pedidoKey = crypto.randomUUID(); }
   $('criar').disabled = true;
-  const { error } = await sb.rpc('gdj_portal_solicitar_vaga', { p_idempotency_key: pedidoKey, p_perfil: perfil });
+  const { error } = await api('/api/portal/solicitacoes', 'POST', { idempotencyKey: pedidoKey, perfil });
   $('criar').disabled = false;
   if (error) { flash(friendly(error), 'err'); return; }
   flash('Pedido de vaga enviado para a equipe GDJ.');
