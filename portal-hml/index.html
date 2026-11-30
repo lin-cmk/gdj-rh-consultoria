@@ -30,6 +30,12 @@
   .row > div { flex:1 1 220px; }
   .msg { padding:10px 12px; border-radius:8px; margin:8px 0; font-size:14px; }
   .msg.ok { background:#ecfdf3; color:var(--ok); } .msg.err { background:#fef3f2; color:var(--bad); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:4px 14px; }
+  .grid .full { grid-column:1 / -1; }
+  select, textarea { width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font:inherit; background:#fff; }
+  .pedido { border:1px solid var(--line); border-radius:10px; padding:12px; margin:10px 0; }
+  .pedido dl { display:grid; grid-template-columns:max-content 1fr; gap:2px 12px; margin:8px 0; font-size:13px; }
+  .pedido dt { color:var(--muted); } .pedido dd { margin:0; white-space:pre-wrap; }
   .hidden { display:none; }
   code { background:#f2f4f7; padding:1px 5px; border-radius:4px; font-size:12px; }
 </style>
@@ -64,6 +70,11 @@
       <div id="fila"></div>
     </div>
     <div class="card">
+      <h2>Pedidos de vaga dos parceiros</h2>
+      <p class="muted">"Criar vaga no CRM" cria a vaga com o perfil enviado e libera a vaga no painel do parceiro.</p>
+      <div id="pedidosEquipe"></div>
+    </div>
+    <div class="card">
       <h2>Vagas dos parceiros (visão da equipe)</h2>
       <div id="vagasEquipe"></div>
     </div>
@@ -76,11 +87,26 @@
       <div id="vagasParceiro"></div>
     </div>
     <div class="card">
-      <h2>Solicitar nova vaga</h2>
-      <div class="row">
-        <div><label for="titulo">Cargo</label><input id="titulo" maxlength="120" placeholder="Ex.: Auxiliar de logística"></div>
-        <div style="flex:0 0 auto"><button id="criar">Solicitar</button></div>
+      <h2>Solicitar vaga · Perfil da vaga</h2>
+      <p class="muted">Os mesmos dados do Perfil da vaga da ficha de parceria. O pedido vai para a equipe GDJ, que cria a vaga no CRM. * obrigatório.</p>
+      <div class="grid">
+        <div><label for="pv_cargo">Cargo *</label><input id="pv_cargo" maxlength="160" placeholder="Ex.: Auxiliar de logística"></div>
+        <div><label for="pv_quantidade">Quantidade de vagas *</label><input id="pv_quantidade" type="number" min="1" max="1000" value="1"></div>
+        <div><label for="pv_local_trabalho">Local de trabalho</label><input id="pv_local_trabalho" maxlength="300" placeholder="Cidade / bairro"></div>
+        <div><label for="pv_modelo_trabalho">Modelo de trabalho</label><select id="pv_modelo_trabalho"><option value="">Selecione</option><option>Presencial</option><option>Híbrido</option><option>Remoto</option></select></div>
+        <div><label for="pv_salario_beneficios">Salário e benefícios</label><input id="pv_salario_beneficios" maxlength="1000"></div>
+        <div><label for="pv_jornada">Jornada / escala</label><input id="pv_jornada" maxlength="300" placeholder="Ex.: 6x1, 08h às 17h"></div>
+        <div class="full"><label for="pv_requisitos_obrigatorios">Requisitos técnicos e comportamentais obrigatórios *</label><textarea id="pv_requisitos_obrigatorios" maxlength="3000" rows="3"></textarea></div>
+        <div class="full"><label for="pv_requisitos_desejaveis">Requisitos desejáveis</label><textarea id="pv_requisitos_desejaveis" maxlength="3000" rows="2"></textarea></div>
+        <div><label for="pv_etapas_prazo">Etapas e prazo de seleção</label><input id="pv_etapas_prazo" maxlength="1000"></div>
+        <div><label for="pv_responsavel_operacional">Responsável operacional</label><input id="pv_responsavel_operacional" maxlength="200"></div>
+        <div class="full"><label for="pv_observacoes">Observações</label><textarea id="pv_observacoes" maxlength="2000" rows="2"></textarea></div>
       </div>
+      <div style="margin-top:12px"><button id="criar">Enviar pedido de vaga</button></div>
+    </div>
+    <div class="card">
+      <h2>Meus pedidos de vaga</h2>
+      <div id="meusPedidos"></div>
     </div>
   </section>
 
@@ -96,6 +122,7 @@ const HML_URL = 'https://qyvdrusxxaxfjasmddfe.supabase.co';
 const KEY_STORE = 'gdj_portal_hml_anon';
 const $ = id => document.getElementById(id);
 let sb = null, sbKey = '';
+window.addEventListener('beforeunload', e => { e.preventDefault(); e.returnValue = ''; });
 
 function flash(text, kind) {
   $('flash').innerHTML = text ? `<div class="msg ${kind || 'ok'}">${esc(text)}</div>` : '';
@@ -115,6 +142,15 @@ function friendly(err) {
   if (c === '23514') return 'Ação fora de ordem (ex.: convite antes da aprovação).';
   if (c === '23505') return 'Registro já existe.';
   return (err && err.message) ? err.message : 'Erro inesperado.';
+}
+const ESTADO = { aguardando_crm: 'Aguardando equipe GDJ', criada_no_crm: 'Vaga criada no CRM', recusada: 'Recusado' };
+const PV = ['cargo','quantidade','local_trabalho','modelo_trabalho','salario_beneficios','jornada','requisitos_obrigatorios','requisitos_desejaveis','etapas_prazo','responsavel_operacional','observacoes'];
+const PV_LABEL = { local_trabalho:'Local', modelo_trabalho:'Modelo', salario_beneficios:'Salário e benefícios', jornada:'Jornada / escala', requisitos_obrigatorios:'Requisitos obrigatórios', requisitos_desejaveis:'Requisitos desejáveis', etapas_prazo:'Etapas e prazo', responsavel_operacional:'Responsável operacional', observacoes:'Observações' };
+let pedidoKey = null, pedidoSnap = '';
+function pedidoCard(r) {
+  const rows = Object.keys(PV_LABEL).filter(k => r[k]).map(k => `<dt>${esc(PV_LABEL[k])}</dt><dd>${esc(r[k])}</dd>`).join('');
+  const acoes = r.state === 'aguardando_crm' ? `<div class="row"><button class="ok" data-ped="criar_no_crm" data-id="${esc(r.request_id)}">Criar vaga no CRM</button><button class="bad" data-ped="recusar" data-id="${esc(r.request_id)}">Recusar</button></div>` : '';
+  return `<div class="pedido"><b>${esc(r.cargo)}</b> · ${esc(r.quantidade)} vaga(s) · <span class="muted">${esc(r.consultoria)} · ${esc(fmt(r.created_at))} · ${esc(ESTADO[r.state] || r.state)}</span><dl>${rows}</dl>${acoes}</div>`;
 }
 function fmt(ts) { try { return new Date(ts).toLocaleString('pt-BR'); } catch { return ts; } }
 function tableVagas(rows, withPartner) {
@@ -146,6 +182,8 @@ async function carregar() {
         <td class="row"><button class="ok" data-dec="aprovada" data-id="${esc(r.submission_id)}">Aprovar</button>
         <button class="bad" data-dec="rejeitada" data-id="${esc(r.submission_id)}">Reprovar</button></td></tr>`).join('') + '</tbody></table>'
       : '<p class="muted">Nenhuma inscrição aguardando.</p>';
+    const pe = await sb.rpc('gdj_portal_solicitacoes_equipe');
+    $('pedidosEquipe').innerHTML = pe.error ? `<div class="msg err">${esc(friendly(pe.error))}</div>` : (pe.data.length ? pe.data.map(pedidoCard).join('') : '<p class="muted">Nenhum pedido.</p>');
     const ve = await sb.rpc('gdj_portal_vagas_equipe_autorizadas');
     $('vagasEquipe').innerHTML = ve.error ? `<div class="msg err">${esc(friendly(ve.error))}</div>` : tableVagas(ve.data, true);
     return;
@@ -155,9 +193,25 @@ async function carregar() {
   // Sem vínculo ativo também devolve lista vazia, por desenho (não revela quem é parceiro).
   show(['parceiro','sair']);
   $('vagasParceiro').innerHTML = tableVagas(vp.data, false);
+  const mp = await sb.rpc('gdj_portal_minhas_solicitacoes');
+  if (mp.error && mp.error.code === '42501') { show(['semAcesso','sair']); return; }
+  $('meusPedidos').innerHTML = mp.error ? `<div class="msg err">${esc(friendly(mp.error))}</div>` : (mp.data.length ?
+    '<table><thead><tr><th>Cargo</th><th>Qtd.</th><th>Enviado em</th><th>Situação</th></tr></thead><tbody>' +
+    mp.data.map(r => `<tr><td>${esc(r.cargo)}</td><td>${esc(r.quantidade)}</td><td>${esc(fmt(r.created_at))}</td><td>${esc(ESTADO[r.state] || r.state)}</td></tr>`).join('') + '</tbody></table>'
+    : '<p class="muted">Nenhum pedido enviado.</p>');
 }
 
 document.addEventListener('click', async ev => {
+  const p = ev.target.closest('button[data-ped]');
+  if (p) {
+    const dec = p.dataset.ped;
+    const nota = dec === 'recusar' ? (prompt('Motivo da recusa (opcional):') || null) : null;
+    p.disabled = true;
+    const { error } = await sb.rpc('gdj_portal_decidir_solicitacao', { p_request_id: p.dataset.id, p_decisao: dec, p_nota: nota });
+    if (error) flash(friendly(error), 'err'); else flash(dec === 'criar_no_crm' ? 'Vaga criada no CRM.' : 'Pedido recusado.');
+    await carregar();
+    return;
+  }
   const b = ev.target.closest('button[data-dec]');
   if (!b) return;
   const dec = b.dataset.dec;
@@ -183,12 +237,19 @@ $('doLogin').onclick = async () => {
 };
 $('logout').onclick = async () => { await sb.auth.signOut(); boot(); };
 $('criar').onclick = async () => {
-  const t = $('titulo').value.trim();
-  if (!t) { flash('Informe o cargo.', 'err'); return; }
+  const perfil = {};
+  PV.forEach(k => { perfil[k] = $('pv_' + k).value.trim(); });
+  if (!perfil.cargo) { flash('Informe o cargo.', 'err'); return; }
+  if (!perfil.requisitos_obrigatorios) { flash('Informe os requisitos obrigatórios.', 'err'); return; }
+  const snap = JSON.stringify(perfil);
+  if (snap !== pedidoSnap) { pedidoSnap = snap; pedidoKey = crypto.randomUUID(); }
   $('criar').disabled = true;
-  const { error } = await sb.rpc('gdj_portal_criar_vaga', { p_title: t });
+  const { error } = await sb.rpc('gdj_portal_solicitar_vaga', { p_idempotency_key: pedidoKey, p_perfil: perfil });
   $('criar').disabled = false;
-  if (error) flash(friendly(error), 'err'); else { flash('Vaga solicitada.'); $('titulo').value = ''; }
+  if (error) { flash(friendly(error), 'err'); return; }
+  flash('Pedido de vaga enviado para a equipe GDJ.');
+  PV.forEach(k => { $('pv_' + k).value = k === 'quantidade' ? '1' : ''; });
+  pedidoSnap = ''; pedidoKey = null;
   await carregar();
 };
 boot();
