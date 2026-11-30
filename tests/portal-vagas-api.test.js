@@ -81,43 +81,17 @@ test('details use the CRM vacancy id only as a locator', async () => {
   assert.deepEqual(res.body.data, [])
 })
 
-test('creates only an idempotent, whitelisted vacancy request', async () => {
+test('POST is retired in favour of /api/portal/solicitacoes and never reaches auth or the RPC', async () => {
   const app = setup({ rpcData: requestId })
   const res = resMock()
   await app.handler({
     method: 'POST', headers: { authorization: 'Bearer jwt-fixture' },
-    body: {
-      contextKind: 'consultoria', idempotencyKey: '99999999-9999-4999-8999-999999999999',
-      title: 'Vaga fixture', description: 'Descrição fictícia', quantity: 2,
-    },
+    body: { contextKind: 'consultoria', idempotencyKey: '99999999-9999-4999-8999-999999999999', title: 'Vaga fixture' },
   }, res)
-  assert.equal(res.statusCode, 201)
-  assert.deepEqual(app.calls[1], {
-    name: 'gdj_portal_criar_solicitacao_vaga',
-    args: {
-      p_context_kind: 'consultoria', p_idempotency_key: '99999999-9999-4999-8999-999999999999',
-      p_title: 'Vaga fixture', p_description: 'Descrição fictícia', p_location: null,
-      p_quantity: 2, p_work_arrangement: null, p_requirements: null,
-    },
-  })
-  assert.deepEqual(res.body, { ok: true, data: { requestId, state: 'aguardando_crm' } })
-})
-
-test('rejects scope ids, vacancy ids, commercial fields, and candidate PII in create payload', async () => {
-  for (const extra of [
-    { consultoria_id: 'spoof' }, { empresa_id: 'spoof' }, { crm_vacancy_id: 'spoof' },
-    { salary_value: 100 }, { negotiated_percentage: 20 }, { replacement_warranty_months: 3 },
-    { closure_status: 'fechada' }, { candidate_email: 'x@example.test' },
-  ]) {
-    const app = setup({ rpcData: requestId })
-    const res = resMock()
-    await app.handler({
-      method: 'POST', headers: { authorization: 'Bearer jwt-fixture' },
-      body: { contextKind: 'consultoria', idempotencyKey: '99999999-9999-4999-8999-999999999999', title: 'Vaga', ...extra },
-    }, res)
-    assert.equal(res.statusCode, 400)
-    assert.equal(app.calls.length, 1, 'invalid fields must not reach the RPC')
-  }
+  assert.equal(res.statusCode, 405)
+  assert.equal(res.headers.Allow, 'GET')
+  assert.equal(res.body.error.code, 'use_solicitacoes')
+  assert.equal(app.calls.length, 0)
 })
 
 test('rejects caller-selected scope in list/detail query', async () => {
@@ -128,18 +102,13 @@ test('rejects caller-selected scope in list/detail query', async () => {
   assert.equal(app.calls.length, 1)
 })
 
-test('maps denied membership, revoked session, and idempotency conflict', async () => {
+test('maps denied membership', async () => {
   const forbidden = setup({ rpcError: { code: '42501' } })
   const resForbidden = resMock()
   await forbidden.handler({ method: 'GET', headers: { authorization: 'Bearer jwt-fixture' }, query: { contextKind: 'consultoria' } }, resForbidden)
   assert.equal(resForbidden.statusCode, 403)
   assert.equal(resForbidden.body.error.code, 'access_denied')
 
-  const conflict = setup({ rpcError: { code: '23505' } })
-  const resConflict = resMock()
-  await conflict.handler({ method: 'POST', headers: { authorization: 'Bearer jwt-fixture' }, body: { contextKind: 'consultoria', idempotencyKey: '99999999-9999-4999-8999-999999999999', title: 'Vaga' } }, resConflict)
-  assert.equal(resConflict.statusCode, 409)
-  assert.equal(resConflict.body.error.code, 'idempotency_conflict')
 })
 
 test('rejects PATCH and PUT and invalid Auth tokens', async () => {
