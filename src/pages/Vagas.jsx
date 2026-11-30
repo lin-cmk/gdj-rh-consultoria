@@ -22,7 +22,7 @@ function CartaoVaga({ vaga }) {
         <div className="min-w-0 flex-1">
           <h2 className="text-xl font-bold text-[#1A2E1A]">{vaga.titulo}</h2>
           <p className="text-sm text-[#5B6B57]">
-            {[vaga.empresa, vaga.qtd ? `${vaga.qtd} vaga${vaga.qtd > 1 ? 's' : ''}` : '', vaga.abertura ? `aberta em ${dataBR(vaga.abertura)}` : '']
+            {[vaga.qtd ? `${vaga.qtd} vaga${vaga.qtd > 1 ? 's' : ''}` : '', vaga.abertura ? `aberta em ${dataBR(vaga.abertura)}` : '']
               .filter(Boolean)
               .join(' · ')}
           </p>
@@ -67,7 +67,7 @@ export default function Vagas() {
   const filtradas = useMemo(() => {
     const q = busca.trim().toLowerCase()
     if (!q) return vagas
-    return vagas.filter((v) => [v.titulo, v.empresa, v.descricao].some((c) => c.toLowerCase().includes(q)))
+    return vagas.filter((v) => [v.titulo, v.descricao].some((c) => c.toLowerCase().includes(q)))
   }, [vagas, busca])
 
   return (
@@ -83,7 +83,7 @@ export default function Vagas() {
             <span className="sr-only">Buscar vagas</span>
             <input
               className="w-full bg-transparent text-sm text-[#1A2E1A] outline-none"
-              placeholder="Buscar por cargo, empresa ou palavra-chave"
+              placeholder="Buscar por cargo ou palavra-chave"
               value={busca}
               onChange={(e) => setBusca(e.target.value)}
             />
