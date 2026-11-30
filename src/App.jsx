@@ -7,6 +7,7 @@ import Blog from './pages/Blog.jsx'
 import BlogPost from './pages/BlogPost.jsx'
 import LandingNR1 from './pages/LandingNR1.jsx'
 import Contato from './pages/Contato.jsx'
+import Vagas from './pages/Vagas.jsx'
 
 /* ============================================================
  * CHAT DA SANDRA (atendimento + captação) — n8n /webhook/site-chat
@@ -149,6 +150,7 @@ function App() {
         <Route path="/blog/:slug" element={<BlogPost />} />
         <Route path="/nr1" element={<LandingNR1 />} />
         <Route path="/contato" element={<Contato />} />
+        <Route path="/vagas" element={<Vagas />} />
       </Routes>
       <SandraChat />
     </>
