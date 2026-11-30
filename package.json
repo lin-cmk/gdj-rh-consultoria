@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test:portal-hml": "node tests/portal-partner-hml.test.js",
     "test:portal-vagas-api": "node tests/portal-vagas-api.test.js",
-    "test:portal-crm-sync": "node --test-reporter=tap tests/portal-crm-vagas-sync-pglite.test.js"
+    "test:portal-crm-sync": "node --test-reporter=tap tests/portal-crm-vagas-sync-pglite.test.js",
+    "test:portal-solicitacoes-api": "node tests/portal-solicitacoes-api.test.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.112.4",
