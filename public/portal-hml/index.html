@@ -78,6 +78,17 @@
       <h2>Vagas dos parceiros (visão da equipe)</h2>
       <div id="vagasEquipe"></div>
     </div>
+    <div class="card" id="parceirosCard">
+      <h2>Parceiros</h2>
+      <p class="muted">Consultorias cadastradas, com acesso, vagas, pedidos e histórico. Inativar corta o acesso na hora; reativar exige organização, aprovação e contrato assinado.</p>
+      <div class="row" style="margin-bottom:10px">
+        <input id="parcBusca" placeholder="Buscar por nome ou CNPJ" maxlength="200" style="flex:1;min-width:180px">
+        <select id="parcEstado"><option value="todos">Todos</option><option value="ativo">Ativos</option><option value="inativo">Inativos</option><option value="pendente">Pendentes</option><option value="sem_organizacao">Sem organização</option></select>
+        <button class="sec" id="parcFiltrar">Filtrar</button>
+      </div>
+      <div id="parceiros"></div>
+      <div id="parceiroDetalhe"></div>
+    </div>
   </section>
 
   <section id="parceiro" class="hidden">
@@ -198,6 +209,42 @@ async function boot() {
   await carregar();
 }
 
+const ACESSO = { ativo: 'Ativo', inativo: 'Inativo', sem_organizacao: 'Sem organização' };
+async function carregarParceiros() {
+  const q = new URLSearchParams();
+  const busca = $('parcBusca').value.trim();
+  if (busca) q.set('busca', busca);
+  q.set('estado', $('parcEstado').value);
+  const r = await api('/api/portal/equipe/parceiros?' + q.toString());
+  if (r.error && r.error.code === 'access_denied') { $('parceirosCard').classList.add('hidden'); return; }
+  $('parceirosCard').classList.remove('hidden');
+  if (r.error) { $('parceiros').innerHTML = `<div class="msg err">${esc(friendly(r.error))}</div>`; return; }
+  $('parceiros').innerHTML = r.data.length ? '<table><thead><tr><th>Consultoria</th><th>CNPJ</th><th>Parceiro</th><th>Acesso</th><th>Proposta</th><th></th></tr></thead><tbody>' +
+    r.data.map(p => `<tr><td>${esc(p.nome)}</td><td>${esc(p.cnpj)}</td><td>${esc(p.partner_state || 'pendente')}</td><td>${esc(ACESSO[p.acesso] || p.acesso || '')}</td><td>${esc(p.proposal_ref || '')}</td>
+      <td>${p.partner_id ? `<button class="sec" data-parc="${esc(p.partner_id)}">Detalhes</button>` : ''}</td></tr>`).join('') + '</tbody></table>'
+    : '<p class="muted">Nenhum parceiro encontrado.</p>';
+}
+function lista(items, fmtItem) { return items && items.length ? '<ul>' + items.map(i => '<li>' + fmtItem(i) + '</li>').join('') + '</ul>' : '<p class="muted">Nada ainda.</p>'; }
+async function abrirParceiro(id) {
+  const r = await api('/api/portal/equipe/parceiros?id=' + encodeURIComponent(id));
+  if (r.error) { flash(friendly(r.error), 'err'); return; }
+  const d = r.data, p = d.parceiro || {}, f = d.ficha || {};
+  const ativo = p.state === 'ativo';
+  const emp = f.empresa && typeof f.empresa === 'object' ? (f.empresa.campo_2 || f.empresa.campo_1) : f.empresa;
+  $('parceiroDetalhe').innerHTML = `<div class="card" style="margin-top:12px">
+    <h2>${esc(emp || 'Parceiro')} <span class="muted">· ${esc(f.cnpj || '')} · ${esc(p.state || '')}</span></h2>
+    <div class="row" style="margin-bottom:8px">
+      ${ativo ? `<button class="bad" data-pacao="inativar" data-id="${esc(p.partner_id)}">Inativar</button>` : `<button class="ok" data-pacao="reativar" data-id="${esc(p.partner_id)}">Reativar</button>`}
+      <button class="sec" data-pacao="definir_proposta" data-id="${esc(p.partner_id)}" data-ref="${esc(p.proposal_ref || '')}">Definir proposta</button>
+    </div>
+    <p><b>Proposta:</b> ${esc(p.proposal_ref || 'não definida')} · <b>Ficha recebida em:</b> ${esc(fmt(f.recebida_em))}</p>
+    <h3>Acessos</h3>${lista(d.acessos, a => `${esc(a.state)} desde ${esc(fmt(a.created_at))}${a.revoked_at ? ' · revogado em ' + esc(fmt(a.revoked_at)) : ''}`)}
+    <h3>Vagas liberadas</h3>${lista(d.vagas, v => `${esc(v.title)} · ${esc(v.closure_status || 'aberta')} · encaminhados: ${esc(v.confirmed_total ?? 0)}`)}
+    <h3>Pedidos de vaga</h3>${lista(d.pedidos, x => `${esc(x.cargo)} · ${esc(x.quantidade)} vaga(s) · ${esc(ESTADO[x.state] || x.state)} · ${esc(fmt(x.created_at))}`)}
+    <h3>Histórico</h3>${lista(d.historico, h => `${esc(fmt(h.ocorrido_em))} · ${esc(h.transicao)} → ${esc(h.estado)}${h.detalhes && h.detalhes.motivo ? ' · ' + esc(h.detalhes.motivo) : ''}`)}
+  </div>`;
+}
+
 async function carregar() {
   const fila = await sb.rpc('gdj_portal_aprovacoes_pendentes');
   if (fila.error && fila.error.code !== '42501') flash('Fila: ' + friendly(fila.error) + (fila.error.code ? ' (' + fila.error.code + ')' : ''), 'err');
@@ -212,6 +259,7 @@ async function carregar() {
     $('pedidosEquipe').innerHTML = pe.error ? `<div class="msg err">${esc(friendly(pe.error))}</div>` : (pe.data.length ? pe.data.map(pedidoCard).join('') : '<p class="muted">Nenhum pedido.</p>');
     const ve = await sb.rpc('gdj_portal_vagas_equipe_autorizadas');
     $('vagasEquipe').innerHTML = ve.error ? `<div class="msg err">${esc(friendly(ve.error))}</div>` : tableVagas(ve.data, true);
+    await carregarParceiros();
     return;
   }
   const vp = await sb.rpc('gdj_portal_vagas_autorizadas');
@@ -228,6 +276,28 @@ async function carregar() {
 }
 
 document.addEventListener('click', async ev => {
+  const pd = ev.target.closest('button[data-parc]');
+  if (pd) { await abrirParceiro(pd.dataset.parc); return; }
+  const pa = ev.target.closest('button[data-pacao]');
+  if (pa) {
+    const acao = pa.dataset.pacao, id = pa.dataset.id;
+    let body;
+    if (acao === 'definir_proposta') {
+      const ref = prompt('Referência da proposta (deixe vazio para limpar):', pa.dataset.ref || '');
+      if (ref === null) return;
+      body = { partnerId: id, acao, ref: ref.trim() || null };
+    } else {
+      const motivo = prompt(acao === 'inativar' ? 'Motivo da inativação:' : 'Motivo da reativação:');
+      if (!motivo || !motivo.trim()) { flash('Informe o motivo.', 'err'); return; }
+      body = { partnerId: id, acao, motivo: motivo.trim() };
+    }
+    pa.disabled = true;
+    const { error } = await api('/api/portal/equipe/parceiros', 'POST', body);
+    if (error) flash(friendly(error), 'err');
+    else flash(acao === 'inativar' ? 'Parceiro inativado.' : acao === 'reativar' ? 'Parceiro reativado.' : 'Proposta registrada.');
+    await carregarParceiros(); await abrirParceiro(id);
+    return;
+  }
   const p = ev.target.closest('button[data-ped]');
   if (p) {
     const dec = p.dataset.ped;
@@ -261,6 +331,7 @@ $('doLogin').onclick = async () => {
   if (error) { flash('Login não aceito: ' + error.message, 'err'); return; }
   boot();
 };
+$('parcFiltrar').onclick = () => carregarParceiros();
 $('logout').onclick = async () => { await sb.auth.signOut(); boot(); };
 $('criar').onclick = async () => {
   const perfil = {};
