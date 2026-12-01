@@ -37,6 +37,21 @@
   .pedido dl { display:grid; grid-template-columns:max-content 1fr; gap:2px 12px; margin:8px 0; font-size:13px; }
   .pedido dt { color:var(--muted); } .pedido dd { margin:0; white-space:pre-wrap; }
   .hidden { display:none; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; }
+  .kpi { border:1px solid var(--line); border-radius:10px; padding:10px 12px; background:#fff; text-align:left; color:var(--ink); font-weight:400; cursor:default; }
+  button.kpi { cursor:pointer; } button.kpi:hover { border-color:var(--brand); }
+  .kpi b { display:block; font-size:24px; line-height:1.2; }
+  .kpi span { color:var(--muted); font-size:12px; }
+  .kpi.alerta b { color:var(--bad); }
+  .vcard { border:1px solid var(--line); border-radius:10px; padding:12px; margin:10px 0; }
+  .vcard h3 { margin:0 0 4px; font-size:16px; }
+  .vcard dl { display:grid; grid-template-columns:max-content 1fr; gap:2px 12px; margin:8px 0 0; font-size:13px; }
+  .vcard dt { color:var(--muted); } .vcard dd { margin:0; }
+  .badge { display:inline-block; font-size:12px; padding:1px 8px; border-radius:99px; background:#f2f4f7; color:var(--ink); font-weight:600; }
+  .badge.ok { background:#ecfdf3; color:var(--ok); } .badge.bad { background:#fef3f2; color:var(--bad); } .badge.warn { background:#fffaeb; color:#b54708; }
+  .grupo { border-top:1px solid var(--line); padding-top:8px; margin-top:12px; }
+  .grupo:first-child { border-top:0; margin-top:0; }
+  .espera { font-weight:600; }
   code { background:#f2f4f7; padding:1px 5px; border-radius:4px; font-size:12px; }
 </style>
 </head>
@@ -65,17 +80,30 @@
 
   <section id="equipe" class="hidden">
     <div class="card">
+      <h2>Pendências da equipe</h2>
+      <p class="muted">Clique num número para ir até a lista.</p>
+      <div id="painelEquipe" class="kpis"></div>
+    </div>
+    <div class="card" id="cardFila">
       <h2>Fila de aprovação (equipe GDJ)</h2>
       <p class="muted">Parceiros com contrato assinado aguardando decisão. Aprovar libera o convite; reprovar encerra a inscrição.</p>
       <div id="fila"></div>
     </div>
-    <div class="card">
+    <div class="card" id="cardPedidos">
       <h2>Pedidos de vaga dos parceiros</h2>
-      <p class="muted">"Criar vaga no CRM" cria a vaga com o perfil enviado e libera a vaga no painel do parceiro.</p>
+      <p class="muted">Do mais antigo para o mais novo. "Criar vaga no CRM" cria a vaga com o perfil enviado e libera a vaga no painel do parceiro. Recusar exige motivo, que o parceiro vai ler.</p>
+      <div class="row" style="margin-bottom:6px">
+        <select id="pedFiltroConsultoria" style="flex:1;min-width:180px"><option value="">Todas as consultorias</option></select>
+        <select id="pedFiltroEstado" style="flex:1;min-width:160px"><option value="aguardando_crm">Aguardando decisão</option><option value="">Todos os estados</option><option value="criada_no_crm">Vaga criada no CRM</option><option value="recusada">Recusados</option></select>
+      </div>
       <div id="pedidosEquipe"></div>
     </div>
-    <div class="card">
-      <h2>Vagas dos parceiros (visão da equipe)</h2>
+    <div class="card" id="cardVagasEquipe">
+      <h2>Vagas por parceiro</h2>
+      <div class="row" style="margin-bottom:6px">
+        <select id="vagFiltroEstado" style="flex:1;min-width:160px"><option value="">Todas as situações</option><option value="aberta">Abertas</option><option value="pausada">Pausadas</option><option value="encerrada">Encerradas</option></select>
+        <button class="sec" id="vagCsv">Exportar CSV</button>
+      </div>
       <div id="vagasEquipe"></div>
     </div>
     <div class="card" id="parceirosCard">
@@ -93,8 +121,12 @@
 
   <section id="parceiro" class="hidden">
     <div class="card">
+      <h2>Resumo</h2>
+      <div id="resumoParceiro" class="kpis"></div>
+    </div>
+    <div class="card">
       <h2>Minhas vagas</h2>
-      <p class="muted">Só aparecem as vagas da sua consultoria. "Encaminhados" é o total de candidatos confirmados.</p>
+      <p class="muted">Só aparecem as vagas da sua consultoria. "Encaminhados" é o total de candidatos que a GDJ já enviou para a vaga. Nenhum dado pessoal de candidato aparece aqui.</p>
       <div id="vagasParceiro"></div>
     </div>
     <div class="card">
@@ -118,6 +150,11 @@
     <div class="card">
       <h2>Meus pedidos de vaga</h2>
       <div id="meusPedidos"></div>
+    </div>
+    <div class="card">
+      <h2>Fale com a GDJ</h2>
+      <p class="muted">Dúvidas sobre uma vaga, prazo ou condição comercial: fale com a equipe GDJ pelo WhatsApp institucional.</p>
+      <a href="https://wa.me/5511966810215" target="_blank" rel="noopener"><button class="sec" type="button">WhatsApp da GDJ · (11) 96681-0215</button></a>
     </div>
   </section>
 
@@ -187,14 +224,50 @@ async function api(path, method = 'GET', body) {
 function pedidoCard(r) {
   const rows = Object.keys(PV_LABEL).filter(k => r[k]).map(k => `<dt>${esc(PV_LABEL[k])}</dt><dd>${esc(r[k])}</dd>`).join('');
   const acoes = r.state === 'aguardando_crm' ? `<div class="row"><button class="ok" data-ped="criar_no_crm" data-id="${esc(r.request_id)}">Criar vaga no CRM</button><button class="bad" data-ped="recusar" data-id="${esc(r.request_id)}">Recusar</button></div>` : '';
-  return `<div class="pedido"><b>${esc(r.cargo)}</b> · ${esc(r.quantidade)} vaga(s) · <span class="muted">${esc(r.consultoria)} · ${esc(fmt(r.created_at))} · ${esc(ESTADO[r.state] || r.state)}</span><dl>${rows}</dl>${acoes}</div>`;
+  const d = diasDesde(r.created_at);
+  const espera = r.state === 'aguardando_crm' && d != null ? ` · <span class="espera${d >= 3 ? ' badge bad' : ''}">aguardando há ${d} dia(s)</span>` : '';
+  return `<div class="pedido"><b>${esc(r.cargo)}</b> · ${esc(r.quantidade)} vaga(s) · <span class="muted">${esc(r.consultoria)} · ${esc(fmt(r.created_at))} · ${esc(ESTADO[r.state] || r.state)}</span>${espera}<dl>${rows}</dl>${acoes}</div>`;
 }
 function fmt(ts) { try { return new Date(ts).toLocaleString('pt-BR'); } catch { return ts; } }
-function tableVagas(rows, withPartner) {
-  if (!rows.length) return '<p class="muted">Nenhuma vaga.</p>';
-  return `<table><thead><tr>${withPartner ? '<th>Parceiro</th>' : ''}<th>Cargo</th><th>Situação</th><th>Encaminhados</th></tr></thead><tbody>` +
-    rows.map(r => `<tr>${withPartner ? `<td class="muted">${esc(String(r.partner_id).slice(0,8))}</td>` : ''}<td>${esc(r.title)}</td><td>${esc(r.state)}</td><td>${esc(r.confirmed_total)}</td></tr>`).join('') +
-    '</tbody></table>';
+
+const SIT = { aberta: ['Aberta', 'ok'], pausada: ['Pausada', 'warn'], encerrada: ['Encerrada', ''], fechada: ['Fechada', ''] };
+function badgeSit(st) { const k = String(st || 'aberta').toLowerCase(); const [t, c] = SIT[k] || [st, '']; return `<span class="badge ${c}">${esc(t)}</span>`; }
+function diasDesde(ts) { const d = Math.floor((Date.now() - new Date(ts).getTime()) / 86400000); return Number.isFinite(d) ? Math.max(0, d) : null; }
+function prazoInfo(ts) {
+  if (!ts) return null;
+  const t = new Date(ts).getTime(); if (!Number.isFinite(t)) return null;
+  const data = new Date(ts).toLocaleDateString('pt-BR'), ms = t - Date.now(), d = Math.ceil(ms / 86400000);
+  if (ms < 0) return { txt: data + ' · prazo vencido', cls: 'bad', alerta: true };
+  if (d <= 3) return { txt: data + ' · falta(m) ' + d + ' dia(s)', cls: 'warn', alerta: true };
+  return { txt: data, cls: '', alerta: false };
+}
+function dinheiro(v, moeda) { if (v == null || v === '') return null; try { return Number(v).toLocaleString('pt-BR', { style: 'currency', currency: moeda || 'BRL' }); } catch { return String(v); } }
+function aberta(v) { return !['encerrada', 'fechada'].includes(String(v.closure_status || v.state || 'aberta').toLowerCase()); }
+function kpi(n, label, opt = {}) {
+  const alvo = opt.alvo ? ` data-ir="${esc(opt.alvo)}"` : '';
+  const tag = opt.alvo ? 'button' : 'div';
+  return `<${tag} class="kpi${opt.alerta && n > 0 ? ' alerta' : ''}"${alvo} type="button"><b>${esc(n)}</b><span>${esc(label)}</span></${tag}>`;
+}
+const NAO_INFORMADO = '<span class="muted">Ainda não informado pela GDJ</span>';
+function vagaCard(v) {
+  const p = prazoInfo(v.closing_deadline);
+  const garantia = v.replacement_warranty_months != null
+    ? v.replacement_warranty_months + ' mês(es)' + (v.replacement_warranty_state ? ' · ' + v.replacement_warranty_state : '')
+    : v.replacement_warranty_state;
+  const linhas = [
+    ['Encaminhados pela GDJ', esc(v.confirmed_total ?? 0)],
+    ['Prazo de fechamento', p ? `<span class="badge ${p.cls}">${esc(p.txt)}</span>` : null],
+    ['Salário da vaga', esc(dinheiro(v.salary_value, v.salary_currency) || '')],
+    ['Percentual negociado', v.negotiated_percentage != null ? esc(Number(v.negotiated_percentage).toLocaleString('pt-BR') + '%') : null],
+    ['Condições de pagamento', esc(v.payment_conditions || '')],
+    ['Garantia de reposição', esc(garantia || '')],
+    ['Aprovação comercial', esc(v.commercial_approval_state || '')],
+  ];
+  // Sem nenhuma condição comercial ainda: uma linha só, em vez de seis "não informado".
+  const semComercial = linhas.slice(1).every(([, html]) => !html);
+  const vis = semComercial ? [linhas[0], ['Condições comerciais', null]] : linhas;
+  return `<div class="vcard"><h3>${esc(v.title)} ${badgeSit(v.closure_status || v.state)}</h3><dl>` +
+    vis.map(([k, html]) => `<dt>${esc(k)}</dt><dd>${html ? html : NAO_INFORMADO}</dd>`).join('') + '</dl></div>';
 }
 
 async function boot() {
@@ -245,6 +318,58 @@ async function abrirParceiro(id) {
   </div>`;
 }
 
+const equipe = { pedidos: null, vagas: null, parceiros: null, fila: [] };
+function renderPedidosEquipe() {
+  if (equipe.erroPedidos) { $('pedidosEquipe').innerHTML = `<div class="msg err">${esc(friendly(equipe.erroPedidos))}</div>`; return; }
+  const c = $('pedFiltroConsultoria').value, e = $('pedFiltroEstado').value;
+  const rows = (equipe.pedidos || []).filter(r => (!c || r.consultoria === c) && (!e || r.state === e))
+    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  $('pedidosEquipe').innerHTML = rows.length ? rows.map(pedidoCard).join('') : '<p class="muted">Nenhum pedido neste filtro.</p>';
+}
+function nomeParceiro(id) {
+  const p = (equipe.parceiros || []).find(x => x.partner_id === id);
+  return p ? p.nome : 'Parceiro ' + String(id).slice(0, 8);
+}
+function vagasEquipeFiltradas() {
+  const e = $('vagFiltroEstado').value;
+  return (equipe.vagas || []).filter(v => !e || v.state === e).map(v => Object.assign({ parceiro: nomeParceiro(v.partner_id) }, v));
+}
+function renderVagasEquipe() {
+  if (equipe.erroVagas) { $('vagasEquipe').innerHTML = `<div class="msg err">${esc(friendly(equipe.erroVagas))}</div>`; return; }
+  const grupos = {};
+  vagasEquipeFiltradas().forEach(v => { (grupos[v.parceiro] = grupos[v.parceiro] || []).push(v); });
+  const nomes = Object.keys(grupos).sort();
+  $('vagasEquipe').innerHTML = nomes.length ? nomes.map(n => {
+    const vs = grupos[n].sort((a, b) => (aberta(b) - aberta(a)) || String(a.title).localeCompare(String(b.title)));
+    const enc = vs.reduce((t, v) => t + Number(v.confirmed_total || 0), 0);
+    return `<div class="grupo"><b>${esc(n)}</b> <span class="muted">· ${vs.filter(aberta).length} ativa(s) de ${vs.length} · ${enc} encaminhado(s)</span>
+      <table><thead><tr><th>Cargo</th><th>Situação</th><th>Encaminhados</th></tr></thead><tbody>` +
+      vs.map(v => `<tr><td>${esc(v.title)}</td><td>${badgeSit(v.state)}</td><td>${esc(v.confirmed_total ?? 0)}</td></tr>`).join('') + '</tbody></table></div>';
+  }).join('') : '<p class="muted">Nenhuma vaga neste filtro.</p>';
+}
+function renderPainelEquipe() {
+  const ped = (equipe.pedidos || []).filter(r => r.state === 'aguardando_crm');
+  const itens = [
+    kpi(ped.length, 'pedidos de vaga aguardando decisão', { alvo: 'cardPedidos' }),
+    kpi(ped.filter(r => diasDesde(r.created_at) >= 3).length, 'pedidos esperando há 3 dias ou mais', { alvo: 'cardPedidos', alerta: true }),
+    kpi((equipe.fila || []).length, 'inscrições aguardando aprovação', { alvo: 'cardFila', alerta: true }),
+    kpi((equipe.vagas || []).filter(aberta).length, 'vagas ativas nos parceiros (abertas ou pausadas)', { alvo: 'cardVagasEquipe' }),
+  ];
+  if (equipe.parceiros) {
+    itens.push(kpi(equipe.parceiros.filter(p => p.acesso === 'ativo' && !p.proposal_ref).length, 'parceiros ativos sem proposta registrada', { alvo: 'parceirosCard', alerta: true }));
+    itens.push(kpi(equipe.parceiros.filter(p => p.partner_state === 'pendente' || (!p.partner_state && p.acesso !== 'sem_organizacao')).length, 'parceiros com convite ou aceite pendente', { alvo: 'parceirosCard', alerta: true }));
+    itens.push(kpi(equipe.parceiros.filter(p => p.acesso === 'sem_organizacao').length, 'parceiros sem organização (CNPJ)', { alvo: 'parceirosCard', alerta: true }));
+  }
+  $('painelEquipe').innerHTML = itens.join('');
+}
+function baixarCsv() {
+  const linhas = [['Parceiro', 'Cargo', 'Situação', 'Encaminhados']].concat(vagasEquipeFiltradas().map(v => [v.parceiro, v.title, v.state, v.confirmed_total ?? 0]));
+  const csv = linhas.map(l => l.map(c => '"' + String(c ?? '').replace(/"/g, '""') + '"').join(';')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = 'vagas-por-parceiro-hml.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
 async function carregar() {
   const fila = await sb.rpc('gdj_portal_aprovacoes_pendentes');
   if (fila.error && fila.error.code !== '42501') flash('Fila: ' + friendly(fila.error) + (fila.error.code ? ' (' + fila.error.code + ')' : ''), 'err');
@@ -255,10 +380,19 @@ async function carregar() {
         <td class="row"><button class="ok" data-dec="aprovada" data-id="${esc(r.submission_id)}">Aprovar</button>
         <button class="bad" data-dec="rejeitada" data-id="${esc(r.submission_id)}">Reprovar</button></td></tr>`).join('') + '</tbody></table>'
       : '<p class="muted">Nenhuma inscrição aguardando.</p>';
-    const pe = await api('/api/portal/solicitacoes?escopo=equipe');
-    $('pedidosEquipe').innerHTML = pe.error ? `<div class="msg err">${esc(friendly(pe.error))}</div>` : (pe.data.length ? pe.data.map(pedidoCard).join('') : '<p class="muted">Nenhum pedido.</p>');
-    const ve = await sb.rpc('gdj_portal_vagas_equipe_autorizadas');
-    $('vagasEquipe').innerHTML = ve.error ? `<div class="msg err">${esc(friendly(ve.error))}</div>` : tableVagas(ve.data, true);
+    const [pe, ve, pt] = await Promise.all([
+      api('/api/portal/solicitacoes?escopo=equipe'),
+      sb.rpc('gdj_portal_vagas_equipe_autorizadas'),
+      api('/api/portal/equipe/parceiros?estado=todos'),
+    ]);
+    equipe.pedidos = pe.error ? null : pe.data; equipe.erroPedidos = pe.error;
+    equipe.vagas = ve.error ? null : ve.data; equipe.erroVagas = ve.error;
+    equipe.parceiros = pt.error ? null : pt.data;
+    equipe.fila = fila.data;
+    const nomes = new Set((equipe.pedidos || []).map(r => r.consultoria).filter(Boolean));
+    const selC = $('pedFiltroConsultoria'), atual = selC.value;
+    selC.innerHTML = '<option value="">Todas as consultorias</option>' + [...nomes].sort().map(n => `<option${n === atual ? ' selected' : ''}>${esc(n)}</option>`).join('');
+    renderPedidosEquipe(); renderVagasEquipe(); renderPainelEquipe();
     await carregarParceiros();
     return;
   }
@@ -266,16 +400,32 @@ async function carregar() {
   if (vp.error) { show(['semAcesso','sair']); return; }
   // Sem vínculo ativo também devolve lista vazia, por desenho (não revela quem é parceiro).
   show(['parceiro','sair']);
-  $('vagasParceiro').innerHTML = tableVagas(vp.data, false);
-  const mp = await api('/api/portal/solicitacoes');
+  const [mp, crm] = await Promise.all([api('/api/portal/solicitacoes'), api('/api/portal/vagas?contextKind=consultoria')]);
   if (mp.error && mp.error.code === 'access_denied') { show(['semAcesso','sair']); return; }
-  $('meusPedidos').innerHTML = mp.error ? `<div class="msg err">${esc(friendly(mp.error))}</div>` : (mp.data.length ?
+  // Vagas com condições comerciais vêm do CRM (/api/portal/vagas); vagas antigas do P01 entram sem esses campos.
+  const crmRows = crm.error ? [] : (crm.data || []);
+  const titulos = new Set(crmRows.map(v => v.title));
+  const vagas = crmRows.concat((vp.data || []).filter(v => !titulos.has(v.title)));
+  vagas.sort((a, b) => (aberta(b) - aberta(a)) || String(a.closing_deadline || '9').localeCompare(String(b.closing_deadline || '9')) || String(a.title).localeCompare(String(b.title)));
+  $('vagasParceiro').innerHTML = (crm.error && crm.error.code !== 'access_denied' ? `<div class="msg err">Condições comerciais indisponíveis agora: ${esc(friendly(crm.error))}</div>` : '') +
+    (vagas.length ? vagas.map(vagaCard).join('') : '<p class="muted">Nenhuma vaga liberada ainda. Envie um pedido de vaga abaixo.</p>');
+  const pedidos = mp.error ? [] : mp.data;
+  const abertas = vagas.filter(aberta);
+  $('resumoParceiro').innerHTML = [
+    kpi(abertas.length, 'vagas ativas'),
+    kpi(abertas.reduce((t, v) => t + Number(v.confirmed_total || 0), 0), 'candidatos encaminhados nas vagas ativas'),
+    kpi(abertas.filter(v => (prazoInfo(v.closing_deadline) || {}).alerta).length, 'vagas com prazo vencendo', { alerta: true }),
+    kpi(pedidos.filter(r => r.state === 'aguardando_crm').length, 'pedidos aguardando a GDJ'),
+  ].join('');
+  $('meusPedidos').innerHTML = mp.error ? `<div class="msg err">${esc(friendly(mp.error))}</div>` : (pedidos.length ?
     '<table><thead><tr><th>Cargo</th><th>Qtd.</th><th>Enviado em</th><th>Situação</th></tr></thead><tbody>' +
-    mp.data.map(r => `<tr><td>${esc(r.cargo)}</td><td>${esc(r.quantidade)}</td><td>${esc(fmt(r.created_at))}</td><td>${esc(ESTADO[r.state] || r.state)}</td></tr>`).join('') + '</tbody></table>'
+    pedidos.map(r => `<tr><td>${esc(r.cargo)}</td><td>${esc(r.quantidade)}</td><td>${esc(fmt(r.created_at))}</td><td><span class="badge ${r.state === 'criada_no_crm' ? 'ok' : r.state === 'recusada' ? 'bad' : 'warn'}">${esc(ESTADO[r.state] || r.state)}</span>${r.state === 'aguardando_crm' ? ` <span class="muted">há ${esc(diasDesde(r.created_at))} dia(s)</span>` : ''}</td></tr>`).join('') + '</tbody></table>'
     : '<p class="muted">Nenhum pedido enviado.</p>');
 }
 
 document.addEventListener('click', async ev => {
+  const ir = ev.target.closest('[data-ir]');
+  if (ir) { const alvo = $(ir.dataset.ir); if (alvo) alvo.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   const pd = ev.target.closest('button[data-parc]');
   if (pd) { await abrirParceiro(pd.dataset.parc); return; }
   const pa = ev.target.closest('button[data-pacao]');
@@ -301,7 +451,13 @@ document.addEventListener('click', async ev => {
   const p = ev.target.closest('button[data-ped]');
   if (p) {
     const dec = p.dataset.ped;
-    const nota = dec === 'recusar' ? (prompt('Motivo da recusa (opcional):') || null) : null;
+    let nota = null;
+    if (dec === 'recusar') {
+      nota = prompt('Motivo da recusa (o parceiro vai ler):');
+      if (nota === null) return;
+      nota = nota.trim();
+      if (!nota) { flash('Informe o motivo da recusa.', 'err'); return; }
+    }
     p.disabled = true;
     const { error } = await api('/api/portal/solicitacoes', 'PATCH', nota ? { requestId: p.dataset.id, decisao: dec, nota } : { requestId: p.dataset.id, decisao: dec });
     if (error) flash(friendly(error), 'err'); else flash(dec === 'criar_no_crm' ? 'Vaga criada no CRM.' : 'Pedido recusado.');
@@ -332,6 +488,10 @@ $('doLogin').onclick = async () => {
   boot();
 };
 $('parcFiltrar').onclick = () => carregarParceiros();
+$('pedFiltroConsultoria').onchange = renderPedidosEquipe;
+$('pedFiltroEstado').onchange = renderPedidosEquipe;
+$('vagFiltroEstado').onchange = renderVagasEquipe;
+$('vagCsv').onclick = baixarCsv;
 $('logout').onclick = async () => { await sb.auth.signOut(); boot(); };
 $('criar').onclick = async () => {
   const perfil = {};
