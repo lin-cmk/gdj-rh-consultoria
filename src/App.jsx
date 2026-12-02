@@ -118,7 +118,7 @@ function SandraChat() {
 
           {contatoParaConfirmar ? (
             <form onSubmit={confirmarContato} className="space-y-3 overflow-y-auto p-4">
-              <p className="text-sm text-[#33402F]">Antes de começar, pode conferir seus dados de contato? Assim, nossa equipe consegue falar com você se precisar. 😊</p>
+              <p className="text-sm text-[#33402F]">Antes de começar, pode conferir seu e-mail e WhatsApp? Assim, nossa equipe já consegue te enviar o orçamento pelo contato certo. 😊</p>
               <dl className="space-y-2 rounded-lg bg-white p-3 text-sm text-[#1A2E1A]">
                 <div>
                   <dt className="font-semibold">WhatsApp</dt>
