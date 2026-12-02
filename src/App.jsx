@@ -38,6 +38,7 @@ function SandraChat() {
   const [texto, setTexto] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [erroForm, setErroForm] = useState('')
+  const [contatoParaConfirmar, setContatoParaConfirmar] = useState(null)
   const fimRef = useRef(null)
 
   useEffect(() => { salvar({ dados, msgs: msgs.slice(-40), conv, sessao }) }, [dados, msgs, conv, sessao])
@@ -61,15 +62,32 @@ function SandraChat() {
     } finally { setEnviando(false) }
   }
 
-  function iniciar(e) {
+  function revisarContato(e) {
     e.preventDefault()
-    const tel = form.telefone.replace(/\D/g, '')
-    if (!form.nome.trim()) return setErroForm('Informe seu nome.')
-    if (tel.length < 10 && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.email.trim())) return setErroForm('Informe seu WhatsApp (com DDD) ou e-mail.')
+    const nome = form.nome.trim()
+    const email = form.email.trim()
+    const digitos = form.telefone.replace(/\D/g, '')
+    const tel = /^(?:55)\d{10,11}$/.test(digitos) ? digitos.slice(2) : digitos
+
+    if (!nome) return setErroForm('Informe seu nome.')
+    if (!tel && !email) return setErroForm('Informe seu WhatsApp com DDD ou seu e-mail.')
+    if (form.telefone.trim() && !/^[1-9]\d(?:9\d{8}|[2-5]\d{7})$/.test(tel)) {
+      return setErroForm('Confira o WhatsApp e inclua o DDD. Exemplo: (11) 91234-5678.')
+    }
+    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      return setErroForm('Confira o e-mail. Exemplo: nome@empresa.com.br.')
+    }
+
     setErroForm('')
-    const d = { ...form, telefone: tel }
+    setContatoParaConfirmar({ ...form, nome, telefone: tel, email, empresa: form.empresa.trim() })
+  }
+
+  function confirmarContato(e) {
+    e.preventDefault()
+    const d = contatoParaConfirmar
     setDados(d)
-    const primeira = form.perfil === 'candidato' ? 'Olá! Estou procurando uma oportunidade de trabalho.' : 'Olá! Represento uma empresa e quero conhecer as soluções de RH da GDJ.'
+    setContatoParaConfirmar(null)
+    const primeira = d.perfil === 'candidato' ? 'Olá! Estou procurando uma oportunidade de trabalho.' : 'Olá! Represento uma empresa e quero conhecer as soluções de RH da GDJ.'
     enviar(primeira, d, '')
   }
 
@@ -98,8 +116,30 @@ function SandraChat() {
           </div>
           <div className="h-1 bg-[#C9A24B]" />
 
-          {!dados ? (
-            <form onSubmit={iniciar} className="space-y-2 overflow-y-auto p-4">
+          {contatoParaConfirmar ? (
+            <form onSubmit={confirmarContato} className="space-y-3 overflow-y-auto p-4">
+              <p className="text-sm text-[#33402F]">Antes de começar, pode conferir seus dados de contato? Assim, nossa equipe consegue falar com você se precisar. 😊</p>
+              <dl className="space-y-2 rounded-lg bg-white p-3 text-sm text-[#1A2E1A]">
+                <div>
+                  <dt className="font-semibold">WhatsApp</dt>
+                  <dd>{contatoParaConfirmar.telefone
+                    ? contatoParaConfirmar.telefone.replace(/^(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3')
+                    : 'Não informado'}</dd>
+                </div>
+                <div>
+                  <dt className="font-semibold">E-mail</dt>
+                  <dd className="break-all">{contatoParaConfirmar.email || 'Não informado'}</dd>
+                </div>
+              </dl>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => setContatoParaConfirmar(null)}
+                  className="rounded-lg border border-[#C9A24B] px-3 py-2 text-sm font-semibold text-[#1A2E1A]">Editar dados</button>
+                <button type="submit"
+                  className="flex-1 rounded-lg bg-[#C9A24B] px-3 py-2 text-sm font-bold text-[#1A2E1A]">Confirmar e conversar</button>
+              </div>
+            </form>
+          ) : !dados ? (
+            <form onSubmit={revisarContato} noValidate className="space-y-2 overflow-y-auto p-4">
               <p className="text-sm text-[#33402F]">Olá! Eu sou a <b>Sandra</b>, da GDJ Vertex 😊 Para te atender melhor, me conte quem é você:</p>
               <div className="flex gap-2">
                 {[['empresa', 'Sou empresa'], ['candidato', 'Sou candidato(a)']].map(([v, l]) => (
@@ -109,10 +149,10 @@ function SandraChat() {
               </div>
               <input className={campo} placeholder="Seu nome *" value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} />
               {form.perfil === 'empresa' && <input className={campo} placeholder="Empresa" value={form.empresa} onChange={(e) => setForm({ ...form, empresa: e.target.value })} />}
-              <input className={campo} placeholder="WhatsApp com DDD *" inputMode="tel" value={form.telefone} onChange={(e) => setForm({ ...form, telefone: e.target.value })} />
-              <input className={campo} placeholder="E-mail" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-              {erroForm && <p className="text-xs text-[#C0392B]">{erroForm}</p>}
-              <button type="submit" className="w-full rounded-lg bg-[#C9A24B] py-2.5 text-sm font-bold text-[#1A2E1A] hover:brightness-105">Iniciar conversa</button>
+              <input className={campo} aria-label="WhatsApp com DDD" placeholder="WhatsApp com DDD" autoComplete="tel" inputMode="tel" value={form.telefone} onChange={(e) => setForm({ ...form, telefone: e.target.value })} />
+              <input className={campo} aria-label="E-mail" placeholder="E-mail" autoComplete="email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+              {erroForm && <p role="alert" className="text-xs text-[#C0392B]">{erroForm}</p>}
+              <button type="submit" className="w-full rounded-lg bg-[#C9A24B] py-2.5 text-sm font-bold text-[#1A2E1A] hover:brightness-105">Revisar contato</button>
               <p className="text-[10px] leading-snug text-[#7F8C7F]">Ao continuar, você concorda que a GDJ Vertex use seus dados para retornar o contato, conforme a LGPD.</p>
             </form>
           ) : (
